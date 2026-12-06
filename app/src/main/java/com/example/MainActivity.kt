@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -60,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.ui.MonitorViewModel
 import com.example.ui.ScheduleDraft
 import com.example.ui.SubscriptionViewModel
 import com.example.ui.TelePulseViewModel
@@ -69,6 +71,7 @@ import com.example.ui.screens.BotSetupScreen
 import com.example.ui.screens.BroadcastScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LogsScreen
+import com.example.ui.screens.MonitorScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.ScheduleEditorScreen
 import com.example.ui.screens.SchedulesScreen
@@ -76,6 +79,7 @@ import com.example.ui.screens.SubscriptionScreen
 import com.example.ui.screens.WebPanelScreen
 import com.example.ui.screens.performSignOut
 import com.example.ui.theme.TelePulseTheme
+import com.example.worker.MonitorNotificationHelper
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -122,20 +126,39 @@ private enum class TelePulseDestination(
 }
 
 class MainActivity : ComponentActivity() {
+    private val openMonitorTrigger = mutableStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (intent?.getBooleanExtra(MonitorNotificationHelper.EXTRA_OPEN_MONITOR, false) == true) {
+            openMonitorTrigger.value += 1
+        }
         val appContainer = (application as TelePulseApplication).container
         setContent {
             TelePulseTheme {
-                TelePulseAuthRoot(appContainer = appContainer)
+                TelePulseAuthRoot(
+                    appContainer = appContainer,
+                    openMonitorSignal = openMonitorTrigger.value
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(MonitorNotificationHelper.EXTRA_OPEN_MONITOR, false)) {
+            openMonitorTrigger.value += 1
         }
     }
 }
 
 @Composable
-private fun TelePulseAuthRoot(appContainer: AppContainer) {
+private fun TelePulseAuthRoot(
+    appContainer: AppContainer,
+    openMonitorSignal: Int
+) {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
@@ -159,7 +182,8 @@ private fun TelePulseAuthRoot(appContainer: AppContainer) {
         key(signedInUser.uid) {
             AuthenticatedTelePulseApp(
                 appContainer = appContainer,
-                firebaseUser = signedInUser
+                firebaseUser = signedInUser,
+                openMonitorSignal = openMonitorSignal
             )
         }
     }
@@ -168,7 +192,8 @@ private fun TelePulseAuthRoot(appContainer: AppContainer) {
 @Composable
 private fun AuthenticatedTelePulseApp(
     appContainer: AppContainer,
-    firebaseUser: FirebaseUser
+    firebaseUser: FirebaseUser,
+    openMonitorSignal: Int
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -193,16 +218,32 @@ private fun AuthenticatedTelePulseApp(
         }
     )
 
+    val monitorViewModel: MonitorViewModel = viewModel(
+        key = "monitor_${firebaseUser.uid}",
+        factory = MonitorViewModel.Factory(
+            application = appContainer.application,
+            repository = appContainer.monitorRepository
+        )
+    )
+
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val subState by subscriptionViewModel.uiState.collectAsStateWithLifecycle()
+    val monitorState by monitorViewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var currentTab by rememberSaveable { mutableStateOf(TelePulseDestination.SCHEDULES) }
     var activeEditorDraft by remember { mutableStateOf<ScheduleDraft?>(null) }
     var showWebPanel by rememberSaveable { mutableStateOf(false) }
     var showBroadcast by rememberSaveable { mutableStateOf(false) }
+    var showMonitor by rememberSaveable { mutableStateOf(openMonitorSignal > 0) }
     var showSubscription by rememberSaveable { mutableStateOf(false) }
     var showAdminPanel by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(openMonitorSignal) {
+        if (openMonitorSignal > 0) {
+            showMonitor = true
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarEvents.collectLatest { message ->
@@ -214,8 +255,14 @@ private fun AuthenticatedTelePulseApp(
             snackbarHostState.showSnackbar(message)
         }
     }
+    LaunchedEffect(Unit) {
+        monitorViewModel.events.collectLatest { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
     LaunchedEffect(firebaseUser.uid) {
         viewModel.startRealtimeCloudSync(firebaseUser.uid)
+        monitorViewModel.refreshOverview(silent = true)
     }
 
     fun requestNewSchedule(draft: ScheduleDraft) {
@@ -243,6 +290,7 @@ private fun AuthenticatedTelePulseApp(
             scope = scope,
             onBeforeSignOut = {
                 subscriptionViewModel.cancelStreamsForSignOut()
+                monitorViewModel.clearForSignOut()
                 viewModel.stopRealtimeCloudSync()
                 viewModel.stopWebPanel()
             }
@@ -254,6 +302,7 @@ private fun AuthenticatedTelePulseApp(
         activeEditorDraft == null &&
         !showWebPanel &&
         !showBroadcast &&
+        !showMonitor &&
         !showSubscription &&
         !showAdminPanel
     ) {
@@ -336,6 +385,31 @@ private fun AuthenticatedTelePulseApp(
             onSendBroadcast = viewModel::sendBroadcast,
             onClearOutcome = viewModel::clearBroadcastOutcome,
             onBack = { showBroadcast = false }
+        )
+        return
+    }
+
+    if (showMonitor) {
+        MonitorScreen(
+            uiState = monitorState,
+            snackbarHostState = snackbarHostState,
+            onStartLiveSync = monitorViewModel::startLiveSync,
+            onStopLiveSync = monitorViewModel::stopLiveSync,
+            onSelectSection = monitorViewModel::selectSection,
+            onSetStatusFilter = monitorViewModel::setStatusFilter,
+            onSetZoneFilter = monitorViewModel::setZoneFilter,
+            onSetReportRange = monitorViewModel::setReportRange,
+            onRefresh = { monitorViewModel.refreshOverview(silent = false) },
+            onRunCheckNow = monitorViewModel::runCheckNow,
+            onAcknowledge = monitorViewModel::acknowledgeIncident,
+            onSnooze = monitorViewModel::snoozeEntity,
+            onClearSnooze = monitorViewModel::clearSnooze,
+            onFlushOfflineQueue = monitorViewModel::flushOfflineQueueNow,
+            onLoadReportSummary = monitorViewModel::loadReportSummary,
+            onSaveBaseUrl = monitorViewModel::saveMonitorBaseUrl,
+            onSaveSettings = monitorViewModel::saveSettings,
+            onTestTone = monitorViewModel::triggerTestToneNotification,
+            onBack = { showMonitor = false }
         )
         return
     }
@@ -452,6 +526,11 @@ private fun AuthenticatedTelePulseApp(
                                             showSubscription = true
                                         }
                                     },
+                                    onOpenMonitor = { showMonitor = true },
+                                    monitorDownCount = monitorState.overview.allEntities.count {
+                                        it.displayStatus.equals("DOWN", ignoreCase = true)
+                                    },
+                                    monitorTotalCount = monitorState.overview.allEntities.size,
                                     onOpenSubscription = { showSubscription = true },
                                     onOpenAdminPanel = {
                                         if (subState.isAdmin) showAdminPanel = true

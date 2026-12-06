@@ -445,6 +445,189 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MonitorRouter": {
+      "title": "MonitorRouter",
+      "description": "MikroTik RouterOS device monitored via REST or RouterOS API with AES-256-GCM encrypted credentials.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "host": { "type": "string" },
+        "apiPort": { "type": "integer" },
+        "apiMode": { "type": "string", "enum": ["rest_https", "rest_http", "api_tls", "api_plain"] },
+        "username": { "type": "string" },
+        "encryptedPassword": { "type": "object" },
+        "status": { "type": "string", "enum": ["ONLINE", "UNREACHABLE", "AUTH_ERROR", "UNKNOWN"] },
+        "lastSeenAtMs": { "type": "integer" },
+        "lastError": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "host", "apiPort", "apiMode", "username", "status", "enabled"]
+    },
+    "MonitorZone": {
+      "title": "MonitorZone",
+      "description": "Logical site/branch/OLT/POP zone grouping targets and PPP sessions for correlation and recovery grace.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["site", "branch", "olt", "pop", "custom"] },
+        "upstreamTargetId": { "type": "string" },
+        "muteWindowSeconds": { "type": "integer" },
+        "zoneMuteThreshold": { "type": "integer" },
+        "recoveryGraceSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "type", "muteWindowSeconds", "zoneMuteThreshold", "recoveryGraceSeconds"]
+    },
+    "MonitorTarget": {
+      "title": "MonitorTarget",
+      "description": "IP/Host/URL target monitored via MikroTik, Cloud, or Both with flap thresholds.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "address": { "type": "string" },
+        "checkSource": { "type": "string", "enum": ["mikrotik", "cloud", "both"] },
+        "routerId": { "type": "string" },
+        "protocol": { "type": "string", "enum": ["icmp", "tcp", "http", "https"] },
+        "port": { "type": "integer" },
+        "zoneId": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "critical": { "type": "boolean" },
+        "combinedRule": { "type": "string", "enum": ["all_fail", "any_fail"] },
+        "consecutiveFailuresToDown": { "type": "integer" },
+        "consecutiveSuccessesToUp": { "type": "integer" },
+        "timeoutMs": { "type": "integer" }
+      },
+      "required": ["userId", "name", "address", "checkSource", "protocol", "enabled"]
+    },
+    "MonitorPppSession": {
+      "title": "MonitorPppSession",
+      "description": "Monitored MikroTik PPPoE/PPP secret session tied to a router and optional zone.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "routerId": { "type": "string" },
+        "username": { "type": "string" },
+        "zoneId": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "critical": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["UP", "DOWN", "UNKNOWN"] },
+        "downSinceMs": { "type": "integer" }
+      },
+      "required": ["userId", "routerId", "username", "enabled", "status"]
+    },
+    "MonitorMaintenanceWindow": {
+      "title": "MonitorMaintenanceWindow",
+      "description": "One-time or recurring weekly maintenance window scoped to a zone or router.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "scopeType": { "type": "string", "enum": ["zone", "router"] },
+        "scopeId": { "type": "string" },
+        "recurrence": { "type": "string", "enum": ["once", "weekly"] },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "startAtMs": { "type": "integer" },
+        "endAtMs": { "type": "integer" },
+        "daysOfWeek": { "type": "array" },
+        "timezone": { "type": "string" },
+        "recordMetrics": { "type": "boolean" },
+        "enabled": { "type": "boolean" }
+      },
+      "required": ["userId", "scopeType", "scopeId", "recurrence", "timezone", "recordMetrics"]
+    },
+    "MonitorIncident": {
+      "title": "MonitorIncident",
+      "description": "Recorded downtime incident for a target, PPP session, or correlated zone.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "entityType": { "type": "string", "enum": ["target", "ppp", "zone"] },
+        "entityId": { "type": "string" },
+        "entityName": { "type": "string" },
+        "zoneId": { "type": "string" },
+        "routerId": { "type": "string" },
+        "downAtMs": { "type": "integer" },
+        "upAtMs": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "muteReason": { "type": "string" },
+        "maintenanceActive": { "type": "boolean" },
+        "faultClassification": { "type": "string" },
+        "acknowledgedBy": { "type": "string" },
+        "acknowledgedAtMs": { "type": "integer" },
+        "escalatedAtMs": { "type": "integer" },
+        "status": { "type": "string", "enum": ["OPEN", "RESOLVED"] }
+      },
+      "required": ["userId", "entityType", "entityId", "downAtMs", "maintenanceActive", "status"]
+    },
+    "MonitorAlertEvent": {
+      "title": "MonitorAlertEvent",
+      "description": "Outbound alert event audit record with channels and FCM/APNs push payload.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "incidentId": { "type": "string" },
+        "type": { "type": "string", "enum": ["down", "up", "zone_down", "zone_up", "escalation"] },
+        "sentAtMs": { "type": "integer" },
+        "channels": { "type": "array" },
+        "payload": { "type": "object" }
+      },
+      "required": ["userId", "incidentId", "type", "sentAtMs", "channels"]
+    },
+    "MonitorSnooze": {
+      "title": "MonitorSnooze",
+      "description": "Temporary alert suppression for a target, PPP session, or zone until a UTC deadline.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "entityType": { "type": "string", "enum": ["target", "ppp", "zone"] },
+        "entityId": { "type": "string" },
+        "untilMs": { "type": "integer" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["userId", "entityType", "entityId", "untilMs"]
+    },
+    "MonitorSettings": {
+      "title": "MonitorSettings",
+      "description": "Escalation timeout, notification channels, tone mappings, timezone, and RBAC settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "timezone": { "type": "string" },
+        "pollIntervalSeconds": { "type": "integer" },
+        "escalationTimeoutMinutes": { "type": "integer" },
+        "escalationTargetChatId": { "type": "string" },
+        "alertChatId": { "type": "string" },
+        "webhookUrl": { "type": "string" },
+        "discordWebhookUrl": { "type": "string" },
+        "slackWebhookUrl": { "type": "string" },
+        "tones": { "type": "object" },
+        "permissions": { "type": "object" }
+      },
+      "required": ["userId", "escalationTimeoutMinutes"]
+    },
+    "MonitorState": {
+      "title": "MonitorState",
+      "description": "Persisted per-entity and per-zone monitor evaluation state surviving restarts.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "entityType": { "type": "string", "enum": ["target", "ppp", "zone"] },
+        "entityId": { "type": "string" },
+        "status": { "type": "string", "enum": ["UP", "DOWN", "UNKNOWN"] },
+        "consecutiveFailures": { "type": "integer" },
+        "consecutiveSuccesses": { "type": "integer" },
+        "downSinceMs": { "type": "integer" },
+        "lastResult": { "type": "object" }
+      },
+      "required": ["userId", "entityType", "entityId", "status"]
     }
   },
   "firestore": {
@@ -477,6 +660,46 @@
     },
     "/users/{userId}/cloud_logs/{logId}": {
       "description": "Per-client delivery reports and execution logs written by Android and 24x7 Cloud Scheduler."
+    },
+    "/users/{userId}/monitor_routers/{routerId}": {
+      "schema": { "$ref": "#/entities/MonitorRouter" },
+      "description": "Backend-only MikroTik routers with AES-256-GCM encrypted credentials."
+    },
+    "/users/{userId}/monitor_zones/{zoneId}": {
+      "schema": { "$ref": "#/entities/MonitorZone" },
+      "description": "Monitor correlation zones (site, branch, OLT, POP, custom)."
+    },
+    "/users/{userId}/monitor_targets/{targetId}": {
+      "schema": { "$ref": "#/entities/MonitorTarget" },
+      "description": "Monitor IP/TCP/HTTP ping targets."
+    },
+    "/users/{userId}/monitor_ppp_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/MonitorPppSession" },
+      "description": "Monitored MikroTik PPP sessions."
+    },
+    "/users/{userId}/monitor_maintenance_windows/{windowId}": {
+      "schema": { "$ref": "#/entities/MonitorMaintenanceWindow" },
+      "description": "Recurring and one-time maintenance windows."
+    },
+    "/users/{userId}/monitor_incidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/MonitorIncident" },
+      "description": "Recorded downtime incidents with fault classification and acknowledgement metadata."
+    },
+    "/users/{userId}/monitor_alert_events/{eventId}": {
+      "schema": { "$ref": "#/entities/MonitorAlertEvent" },
+      "description": "Outbound alert event records including FCM/APNs push payloads."
+    },
+    "/users/{userId}/monitor_snoozes/{snoozeId}": {
+      "schema": { "$ref": "#/entities/MonitorSnooze" },
+      "description": "Active snooze timers for targets, PPP sessions, and zones."
+    },
+    "/users/{userId}/monitor_settings/{docId}": {
+      "schema": { "$ref": "#/entities/MonitorSettings" },
+      "description": "Escalation, channel, tone routing, and RBAC settings (doc ID: config)."
+    },
+    "/users/{userId}/monitor_state/{stateKey}": {
+      "schema": { "$ref": "#/entities/MonitorState" },
+      "description": "Persisted per-entity and per-zone evaluation state surviving restarts."
     },
     "/user_groups/{groupId}": {
       "schema": { "$ref": "#/entities/UserGroup" },

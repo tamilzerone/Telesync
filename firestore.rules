@@ -432,6 +432,50 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(logId) && (request.auth.uid == userId || isAdmin());
       }
+
+      // ---- Monitor Module Subcollections ----
+      // Router credentials are AES-256-GCM encrypted and managed exclusively by the Cloud Run backend (never directly readable from client SDK)
+      match /monitor_routers/{routerId} {
+        allow read, write: if false;
+      }
+
+      // Monitor operational collections: strictly owner/admin read; mutations go through backend API to enforce RBAC, encryption, and state transitions
+      match /monitor_zones/{zoneId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
+      }
+      match /monitor_targets/{targetId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
+      }
+      match /monitor_ppp_sessions/{sessionId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
+      }
+      match /monitor_maintenance_windows/{windowId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
+      }
+      match /monitor_incidents/{incidentId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
+      }
+      match /monitor_alert_events/{eventId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
+      }
+      match /monitor_snoozes/{snoozeId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
+      }
+      match /monitor_settings/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && docId == 'config' && (request.auth.uid == userId || isAdmin());
+        allow list, write: if false;
+      }
+      match /monitor_state/{stateKey} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
+      }
     }
 
     // Admin-defined User Groups for feature option control

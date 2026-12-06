@@ -98,4 +98,18 @@
     <string name="subscription_title">Subscription &amp; Plans</string>
     <string name="admin_panel_title">Admin Control Panel</string>
     <string name="sign_out_label">Sign Out</string>
+
+    <!-- Network & MikroTik Monitor -->
+    <string name="monitor_title">Network Monitor (NOC)</string>
+    <string name="monitor_subtitle">Live MikroTik &amp; Cloud monitoring with instant acknowledge, snooze, tones &amp; outage reports.</string>
+    <string name="monitor_action_ack">Acknowledge</string>
+    <string name="monitor_action_snooze">Snooze</string>
+    <string name="monitor_action_snooze_30m">Snooze 30m</string>
+    <string name="monitor_action_unsnooze">Unsnooze</string>
+    <string name="monitor_action_run_check">Run Check</string>
+    <string name="monitor_tab_live">Live</string>
+    <string name="monitor_tab_incidents">Incidents</string>
+    <string name="monitor_tab_reports">Reports</string>
+    <string name="monitor_tab_tones">Tones</string>
+    <string name="monitor_open_button">Open Monitor</string>
 </resources>

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.TouchApp
@@ -97,6 +98,7 @@ import com.example.data.cloud.SubscriptionStatus
 import com.example.ui.NextScheduledRunInfo
 import com.example.ui.SubscriptionUiState
 import com.example.ui.TelePulseUiState
+import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.CautionAmber
 import com.example.ui.theme.DeepOceanNavy
 import com.example.ui.theme.ElectricCyan
@@ -111,6 +113,9 @@ fun SchedulesScreen(
     onOpenBotSetup: () -> Unit,
     onOpenWebPanel: () -> Unit,
     onOpenBroadcast: () -> Unit,
+    onOpenMonitor: () -> Unit,
+    monitorDownCount: Int = 0,
+    monitorTotalCount: Int = 0,
     onOpenSubscription: () -> Unit,
     onOpenAdminPanel: () -> Unit,
     onSyncCloudSchedules: () -> Unit,
@@ -273,6 +278,92 @@ fun SchedulesScreen(
                                 Text("Admin Panel")
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        item(key = "network_monitor_banner") {
+            val hasAlert = monitorDownCount > 0
+            val accentColor = if (hasAlert) AlertCoral else ElectricCyan
+            Card(
+                onClick = onOpenMonitor,
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (hasAlert) {
+                        AlertCoral.copy(alpha = 0.12f)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    }
+                ),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (hasAlert) AlertCoral.copy(alpha = 0.7f) else ElectricCyan.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("open_monitor_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = accentColor.copy(alpha = 0.18f),
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Router,
+                                    contentDescription = stringResource(R.string.monitor_title),
+                                    tint = accentColor,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Column {
+                            Text(
+                                text = if (hasAlert) {
+                                    "${stringResource(R.string.monitor_title)} • $monitorDownCount DOWN"
+                                } else {
+                                    stringResource(R.string.monitor_title)
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (hasAlert) AlertCoral else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = when {
+                                    hasAlert -> "$monitorDownCount of $monitorTotalCount monitored node(s) down — tap to Acknowledge or Snooze"
+                                    monitorTotalCount > 0 -> "All $monitorTotalCount monitored MikroTik & Cloud targets UP • Live SSE sync"
+                                    else -> stringResource(R.string.monitor_subtitle)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    FilledTonalButton(
+                        onClick = onOpenMonitor,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = accentColor.copy(alpha = 0.18f),
+                            contentColor = if (hasAlert) AlertCoral else MaterialTheme.colorScheme.onSurface
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("open_monitor_button")
+                    ) {
+                        Text(stringResource(R.string.monitor_open_button))
                     }
                 }
             }

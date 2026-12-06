@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TeleSchedule Cloud — Client Web Panel</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
   <style>
     :root {
       --bg: #070d17;
@@ -203,6 +204,7 @@
 
       <div class="tabs" id="mainTabs">
         <button class="tab active" data-tab="schedules">Schedules &amp; Calendar</button>
+        <button class="tab" data-tab="monitor">Monitor (NOC)</button>
         <button class="tab" data-tab="broadcast">Broadcast</button>
         <button class="tab" data-tab="ops">Reports, Polls, Acks &amp; Roster</button>
         <button class="tab" data-tab="library">Library (Groups, Templates, Holidays)</button>
@@ -923,6 +925,505 @@
           <div id="ordersList"></div>
         </div>
       </section>
+
+      <!-- TAB: MONITOR (MIKROTIK + CLOUD NOC) -->
+      <section id="tab-monitor" class="hidden">
+        <div class="card" style="padding:14px 18px;">
+          <div class="row-between">
+            <div>
+              <div class="row">
+                <h2 style="margin:0;">Network &amp; MikroTik Monitor</h2>
+                <span class="pill info" id="monSsePill">Live SSE: Connecting</span>
+                <span class="pill" id="monRolePill">Role: owner</span>
+              </div>
+              <p class="muted" id="monLastUpdated" style="margin:4px 0 0;">Dual-source monitoring (MikroTik RouterOS + Cloud probes) with zone correlation, maintenance windows, and PDF reports.</p>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm" id="btnMonRunNow">Run Check Now</button>
+              <button class="btn btn-ghost btn-sm" id="btnMonRefresh">Refresh</button>
+            </div>
+          </div>
+          <div class="tabs" id="monSubTabs" style="margin:12px 0 0;">
+            <button class="tab active" data-montab="live">Live Dashboard</button>
+            <button class="tab" data-montab="routers">Routers</button>
+            <button class="tab" data-montab="targets">Targets &amp; CSV</button>
+            <button class="tab" data-montab="ppp">PPP Sessions</button>
+            <button class="tab" data-montab="zones">Zones</button>
+            <button class="tab" data-montab="maintenance">Maintenance</button>
+            <button class="tab" data-montab="settings">Escalation &amp; Tones</button>
+            <button class="tab" data-montab="reports">Reports &amp; PDF</button>
+          </div>
+        </div>
+
+        <!-- SUBTAB 1: LIVE DASHBOARD -->
+        <div id="montab-live">
+          <div class="grid grid-4" style="margin-bottom:14px;">
+            <div class="kpi"><div class="muted">UP</div><div class="num" id="monKpiUp" style="color:#6ef5d6;">0</div></div>
+            <div class="kpi"><div class="muted">DOWN</div><div class="num" id="monKpiDown" style="color:#fca5a5;">0</div></div>
+            <div class="kpi"><div class="muted">UNKNOWN</div><div class="num" id="monKpiUnknown" style="color:#fcd34d;">0</div></div>
+            <div class="kpi"><div class="muted">MAINT / SNOOZED</div><div class="num" id="monKpiMuted" style="color:#7ce8ff;">0</div></div>
+          </div>
+
+          <div class="card">
+            <div class="row-between" style="margin-bottom:10px;">
+              <h2 style="margin:0;">Live Status Board (Targets, PPP Sessions &amp; Zones)</h2>
+              <div class="row">
+                <select id="monLiveFilterStatus" style="width:auto;">
+                  <option value="ALL">All Statuses</option>
+                  <option value="DOWN">DOWN Only</option>
+                  <option value="UNKNOWN">UNKNOWN Only</option>
+                  <option value="MAINTENANCE">MAINTENANCE</option>
+                  <option value="SNOOZED">SNOOZED</option>
+                  <option value="UP">UP Only</option>
+                </select>
+                <select id="monLiveFilterZone" style="width:auto;"></select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Entity</th>
+                    <th>Status</th>
+                    <th>Fault Classification / Details</th>
+                    <th>Down Since / Snooze</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="monLiveTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid grid-2">
+            <div class="card">
+              <h2>Open &amp; Recent Incidents</h2>
+              <div id="monRecentIncidents"></div>
+            </div>
+            <div class="card">
+              <h2>Recent Alert Events &amp; Push Payloads</h2>
+              <div id="monRecentAlerts"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 2: ROUTERS -->
+        <div id="montab-routers" class="hidden">
+          <div class="grid grid-2">
+            <div class="card">
+              <div class="row-between">
+                <h2 id="monRouterFormTitle">Add MikroTik Router</h2>
+                <button class="btn btn-ghost btn-sm hidden" id="btnMonRouterReset">New Router</button>
+              </div>
+              <input type="hidden" id="monRouterId" />
+              <div class="field"><label>Router Name</label><input id="monRouterName" placeholder="e.g. Core CCR-1009 POP-1" /></div>
+              <div class="grid grid-2">
+                <div class="field"><label>Host / Public IP / VPN IP</label><input id="monRouterHost" placeholder="e.g. 203.0.113.10 or rtr.example.com" /></div>
+                <div class="field">
+                  <label>API Protocol</label>
+                  <select id="monRouterApiMode">
+                    <option value="rest_https">RouterOS v7 REST (HTTPS :443)</option>
+                    <option value="rest_http">RouterOS v7 REST (HTTP :80)</option>
+                    <option value="api_tls">Native RouterOS API-SSL (:8729)</option>
+                    <option value="api_plain">Native RouterOS API (:8728)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid grid-2">
+                <div class="field"><label>API Port</label><input id="monRouterPort" type="number" min="1" max="65535" value="443" /></div>
+                <div class="field"><label>API Username</label><input id="monRouterUser" placeholder="monitor-readonly" /></div>
+              </div>
+              <div class="field">
+                <label>API Password (Encrypted AES-256-GCM at rest)</label>
+                <input id="monRouterPass" type="password" placeholder="Required for new router; leave blank to keep existing" />
+              </div>
+              <label class="check-chip" style="margin-bottom:12px;">
+                <input type="checkbox" id="monRouterEnabled" checked /> Router Enabled
+              </label>
+              <div><button class="btn" id="btnMonSaveRouter">Save Router</button></div>
+            </div>
+            <div class="card">
+              <h2>Configured Routers (<span id="monRouterCount">0</span>)</h2>
+              <p class="muted">Credentials are encrypted server-side and never sent back to the browser.</p>
+              <div id="monRoutersList"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 3: TARGETS & CSV -->
+        <div id="montab-targets" class="hidden">
+          <div class="grid grid-2">
+            <div class="card">
+              <div class="row-between">
+                <h2 id="monTargetFormTitle">Add Ping Target</h2>
+                <button class="btn btn-ghost btn-sm hidden" id="btnMonTargetReset">New Target</button>
+              </div>
+              <input type="hidden" id="monTargetId" />
+              <div class="grid grid-2">
+                <div class="field"><label>Target Name</label><input id="monTargetName" placeholder="e.g. OLT-1 Gateway" /></div>
+                <div class="field"><label>IP / Hostname / HTTP URL</label><input id="monTargetAddress" placeholder="e.g. 10.10.1.1 or https://site.com" /></div>
+              </div>
+              <div class="grid grid-3">
+                <div class="field">
+                  <label>Protocol</label>
+                  <select id="monTargetProtocol">
+                    <option value="icmp">ICMP Ping</option>
+                    <option value="tcp">TCP Port</option>
+                    <option value="http">HTTP</option>
+                    <option value="https">HTTPS</option>
+                  </select>
+                </div>
+                <div class="field"><label>Port (TCP/HTTP)</label><input id="monTargetPort" type="number" min="1" max="65535" placeholder="Optional" /></div>
+                <div class="field">
+                  <label>Check Source</label>
+                  <select id="monTargetSource">
+                    <option value="cloud">Cloud Only</option>
+                    <option value="mikrotik">MikroTik Only</option>
+                    <option value="both">Both (Cloud + MikroTik)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid grid-2">
+                <div class="field"><label>Assigned Router (for MikroTik/Both)</label><select id="monTargetRouter"></select></div>
+                <div class="field"><label>Zone</label><select id="monTargetZone"></select></div>
+              </div>
+              <div class="grid grid-3">
+                <div class="field">
+                  <label>Combined Rule (when Both)</label>
+                  <select id="monTargetRule">
+                    <option value="all_fail">DOWN if ALL sources fail</option>
+                    <option value="any_fail">DOWN if ANY source fails</option>
+                  </select>
+                </div>
+                <div class="field"><label>Failures to DOWN</label><input id="monTargetFailThresh" type="number" min="1" max="20" value="3" /></div>
+                <div class="field"><label>Successes to UP</label><input id="monTargetSuccThresh" type="number" min="1" max="20" value="2" /></div>
+              </div>
+              <div class="row" style="margin-bottom:12px;">
+                <label class="check-chip"><input type="checkbox" id="monTargetEnabled" checked /> Enabled</label>
+                <label class="check-chip"><input type="checkbox" id="monTargetCritical" /> Critical (Urgent Tone)</label>
+              </div>
+              <button class="btn" id="btnMonSaveTarget">Save Target</button>
+
+              <hr style="border:0;border-top:1px solid var(--border);margin:16px 0;" />
+              <h3>Bulk CSV Import</h3>
+              <p class="muted" style="margin-top:0;">Columns: <code>name,address,protocol,port,check_source,combined_rule,zone,router_id,critical</code></p>
+              <div class="field">
+                <textarea id="monTargetCsvText" placeholder="name,address,protocol,port,check_source,combined_rule,zone&#10;Core DNS,8.8.8.8,icmp,,cloud,all_fail,POP-1"></textarea>
+              </div>
+              <div class="row">
+                <input type="file" id="monTargetCsvFile" accept=".csv,text/csv" style="max-width:240px;" />
+                <button class="btn btn-ghost btn-sm" id="btnMonImportCsv">Import CSV</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2>Monitored Targets (<span id="monTargetCount">0</span>)</h2>
+              <div id="monTargetsList"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 4: PPP SESSIONS -->
+        <div id="montab-ppp" class="hidden">
+          <div class="grid grid-2">
+            <div class="card">
+              <h2>Add / Assign PPP Session</h2>
+              <p class="muted">You can auto-discover PPP secrets &amp; active sessions from any router using "Sync PPP" in the Routers tab, or add one manually below.</p>
+              <input type="hidden" id="monPppId" />
+              <div class="field"><label>MikroTik Router</label><select id="monPppRouter"></select></div>
+              <div class="field"><label>PPP Username / Secret Name</label><input id="monPppUsername" placeholder="e.g. ftth-cust-1042" /></div>
+              <div class="field"><label>Zone</label><select id="monPppZone"></select></div>
+              <div class="row" style="margin-bottom:12px;">
+                <label class="check-chip"><input type="checkbox" id="monPppEnabled" checked /> Monitor Enabled</label>
+                <label class="check-chip"><input type="checkbox" id="monPppCritical" /> Critical (Urgent Tone)</label>
+              </div>
+              <button class="btn" id="btnMonSavePpp">Save PPP Session</button>
+            </div>
+            <div class="card">
+              <div class="row-between" style="margin-bottom:10px;">
+                <h2 style="margin:0;">PPP Sessions (<span id="monPppCount">0</span>)</h2>
+                <select id="monPppFilterRouter" style="width:auto;"></select>
+              </div>
+              <div id="monPppList"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 5: ZONES -->
+        <div id="montab-zones" class="hidden">
+          <div class="grid grid-2">
+            <div class="card">
+              <div class="row-between">
+                <h2 id="monZoneFormTitle">Create Zone</h2>
+                <button class="btn btn-ghost btn-sm hidden" id="btnMonZoneReset">New Zone</button>
+              </div>
+              <input type="hidden" id="monZoneId" />
+              <div class="grid grid-2">
+                <div class="field"><label>Zone Name</label><input id="monZoneName" placeholder="e.g. OLT North POP" /></div>
+                <div class="field">
+                  <label>Zone Type</label>
+                  <select id="monZoneType">
+                    <option value="site">Site</option>
+                    <option value="branch">Branch</option>
+                    <option value="olt">OLT</option>
+                    <option value="pop">POP</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field"><label>Upstream Gateway Target (Immediate Mute on DOWN)</label><select id="monZoneUpstream"></select></div>
+              <div class="grid grid-3">
+                <div class="field"><label>Mute Window (sec)</label><input id="monZoneMuteWin" type="number" min="10" max="3600" value="300" /></div>
+                <div class="field"><label>Mute Threshold (nodes)</label><input id="monZoneMuteThresh" type="number" min="1" max="100" value="2" /></div>
+                <div class="field"><label>Recovery Grace (sec)</label><input id="monZoneGrace" type="number" min="0" max="1800" value="45" /></div>
+              </div>
+              <button class="btn" id="btnMonSaveZone">Save Zone</button>
+            </div>
+            <div class="card">
+              <h2>Configured Zones (<span id="monZoneCount">0</span>)</h2>
+              <div id="monZonesList"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 6: MAINTENANCE WINDOWS -->
+        <div id="montab-maintenance" class="hidden">
+          <div class="grid grid-2">
+            <div class="card">
+              <h2>Schedule Maintenance Window</h2>
+              <p class="muted" id="monMaintPermNote">Alerts are suppressed during maintenance while incidents continue to be recorded with <code>maintenanceActive = true</code>.</p>
+              <input type="hidden" id="monMaintId" />
+              <div class="field"><label>Window Name</label><input id="monMaintName" placeholder="e.g. Weekly Fiber Splicing" /></div>
+              <div class="grid grid-2">
+                <div class="field">
+                  <label>Scope Type</label>
+                  <select id="monMaintScopeType">
+                    <option value="zone">Zone</option>
+                    <option value="router">Router</option>
+                  </select>
+                </div>
+                <div class="field"><label>Scope Target</label><select id="monMaintScopeId"></select></div>
+              </div>
+              <div class="grid grid-2">
+                <div class="field">
+                  <label>Recurrence</label>
+                  <select id="monMaintRecurrence">
+                    <option value="once">One-time Window</option>
+                    <option value="weekly">Weekly Recurring</option>
+                  </select>
+                </div>
+                <div class="field"><label>Timezone</label><input id="monMaintTz" value="Asia/Kolkata" /></div>
+              </div>
+              <div id="monMaintOnceFields" class="grid grid-2">
+                <div class="field"><label>Start Date &amp; Time</label><input id="monMaintStartDt" type="datetime-local" /></div>
+                <div class="field"><label>End Date &amp; Time</label><input id="monMaintEndDt" type="datetime-local" /></div>
+              </div>
+              <div id="monMaintWeeklyFields" class="hidden">
+                <div class="grid grid-2">
+                  <div class="field"><label>Start Time (HH:MM)</label><input id="monMaintStartHm" type="time" value="02:00" /></div>
+                  <div class="field"><label>End Time (HH:MM)</label><input id="monMaintEndHm" type="time" value="04:00" /></div>
+                </div>
+                <div class="field">
+                  <label>Days of Week</label>
+                  <div class="row" id="monMaintDaysRow">
+                    <label class="check-chip"><input type="checkbox" value="1" /> Mon</label>
+                    <label class="check-chip"><input type="checkbox" value="2" /> Tue</label>
+                    <label class="check-chip"><input type="checkbox" value="3" /> Wed</label>
+                    <label class="check-chip"><input type="checkbox" value="4" /> Thu</label>
+                    <label class="check-chip"><input type="checkbox" value="5" /> Fri</label>
+                    <label class="check-chip"><input type="checkbox" value="6" /> Sat</label>
+                    <label class="check-chip"><input type="checkbox" value="7" checked /> Sun</label>
+                  </div>
+                </div>
+              </div>
+              <div class="row" style="margin-bottom:12px;">
+                <label class="check-chip"><input type="checkbox" id="monMaintRecordMetrics" checked /> Record Metrics &amp; Incidents</label>
+                <label class="check-chip"><input type="checkbox" id="monMaintEnabled" checked /> Enabled</label>
+              </div>
+              <button class="btn" id="btnMonSaveMaint">Save Maintenance Window</button>
+            </div>
+            <div class="card">
+              <h2>Maintenance Windows (<span id="monMaintCount">0</span>)</h2>
+              <div id="monMaintList"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 7: ESCALATION, CHANNELS, TONES & PERMISSIONS -->
+        <div id="montab-settings" class="hidden">
+          <div class="card">
+            <h2>Escalation, Alert Channels, Tone Routing &amp; Permissions</h2>
+            <div class="grid grid-3">
+              <div class="field"><label>Display Timezone</label><input id="monSetTz" value="Asia/Kolkata" /></div>
+              <div class="field"><label>Poll Interval (seconds)</label><input id="monSetPollSec" type="number" min="15" max="300" value="30" /></div>
+              <div class="field"><label>Escalation Timeout (minutes)</label><input id="monSetEscMin" type="number" min="1" max="1440" value="10" /></div>
+            </div>
+            <div class="grid grid-2">
+              <div class="field"><label>Primary Alert Telegram Chat ID (defaults to Bot Config)</label><input id="monSetAlertChat" placeholder="e.g. -1001234567890" /></div>
+              <div class="field"><label>Escalation Target Telegram Chat ID</label><input id="monSetEscChat" placeholder="e.g. -1009876543210 (NOC Lead)" /></div>
+            </div>
+            <div class="grid grid-3">
+              <div class="field"><label>Generic Webhook URL (HTTPS)</label><input id="monSetWebhook" placeholder="https://example.com/hooks/monitor" /></div>
+              <div class="field"><label>Discord Webhook URL (HTTPS)</label><input id="monSetDiscord" placeholder="https://discord.com/api/webhooks/..." /></div>
+              <div class="field"><label>Slack Incoming Webhook (HTTPS)</label><input id="monSetSlack" placeholder="https://hooks.slack.com/services/..." /></div>
+            </div>
+            <h3 style="margin-top:14px;">Severity Tone Routing (Mobile Push &amp; Alerts)</h3>
+            <div class="grid grid-3">
+              <div class="item">
+                <strong>Urgent (Zone DOWN, Escalation, Critical)</strong>
+                <div class="field" style="margin-top:8px;"><label>Tone Sound</label><input id="monToneUrgent" value="urgent_alarm" /></div>
+                <div class="field" style="margin-bottom:0;">
+                  <label>Delivery Mode</label>
+                  <select id="monToneUrgentMode">
+                    <option value="sound">Sound + Vibrate</option>
+                    <option value="vibrate">Vibrate Only</option>
+                    <option value="mute">Mute / Silent</option>
+                  </select>
+                </div>
+              </div>
+              <div class="item">
+                <strong>Standard (Individual Node / PPP DOWN)</strong>
+                <div class="field" style="margin-top:8px;"><label>Tone Sound</label><input id="monToneStandard" value="standard_chime" /></div>
+                <div class="field" style="margin-bottom:0;">
+                  <label>Delivery Mode</label>
+                  <select id="monToneStandardMode">
+                    <option value="sound">Sound + Vibrate</option>
+                    <option value="vibrate">Vibrate Only</option>
+                    <option value="mute">Mute / Silent</option>
+                  </select>
+                </div>
+              </div>
+              <div class="item">
+                <strong>Soft (UP / Restored)</strong>
+                <div class="field" style="margin-top:8px;"><label>Tone Sound</label><input id="monToneSoft" value="soft_ping" /></div>
+                <div class="field" style="margin-bottom:0;">
+                  <label>Delivery Mode</label>
+                  <select id="monToneSoftMode">
+                    <option value="sound">Sound + Vibrate</option>
+                    <option value="vibrate">Vibrate Only</option>
+                    <option value="mute">Mute / Silent</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <h3 style="margin-top:14px;">Role Permissions</h3>
+            <div class="grid grid-2">
+              <div class="item">
+                <strong>Who Can Acknowledge Incidents</strong>
+                <div class="row" id="monPermAckRoles" style="margin-top:8px;">
+                  <label class="check-chip"><input type="checkbox" value="owner" checked /> owner</label>
+                  <label class="check-chip"><input type="checkbox" value="admin" checked /> admin</label>
+                  <label class="check-chip"><input type="checkbox" value="operator" checked /> operator</label>
+                  <label class="check-chip"><input type="checkbox" value="viewer" /> viewer</label>
+                </div>
+              </div>
+              <div class="item">
+                <strong>Who Can Edit Maintenance Windows</strong>
+                <div class="row" id="monPermMaintRoles" style="margin-top:8px;">
+                  <label class="check-chip"><input type="checkbox" value="owner" checked /> owner</label>
+                  <label class="check-chip"><input type="checkbox" value="admin" checked /> admin</label>
+                  <label class="check-chip"><input type="checkbox" value="operator" /> operator</label>
+                  <label class="check-chip"><input type="checkbox" value="viewer" /> viewer</label>
+                </div>
+              </div>
+            </div>
+            <button class="btn" id="btnMonSaveSettings">Save Monitor Settings</button>
+          </div>
+        </div>
+
+        <!-- SUBTAB 8: REPORTS & PDF EXPORT -->
+        <div id="montab-reports" class="hidden">
+          <div class="card">
+            <div class="row-between" style="margin-bottom:10px;">
+              <h2 style="margin:0;">Outage &amp; Availability Reports</h2>
+              <div class="row">
+                <button class="btn btn-sm" id="btnMonRunReport">Generate Report</button>
+                <button class="btn btn-ghost btn-sm" id="btnMonExportPdf">Export PDF</button>
+              </div>
+            </div>
+            <div class="grid grid-4">
+              <div class="field"><label>From Date/Time</label><input id="monRepFrom" type="datetime-local" /></div>
+              <div class="field"><label>To Date/Time</label><input id="monRepTo" type="datetime-local" /></div>
+              <div class="field"><label>Zone</label><select id="monRepZone"></select></div>
+              <div class="field"><label>Router</label><select id="monRepRouter"></select></div>
+            </div>
+            <div class="grid grid-3">
+              <div class="field">
+                <label>Entity Type</label>
+                <select id="monRepEntityType">
+                  <option value="all">All (Targets, PPP, Zones)</option>
+                  <option value="target">Targets Only</option>
+                  <option value="ppp">PPP Sessions Only</option>
+                  <option value="zone">Zones Only</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Alert Event Type</label>
+                <select id="monRepEventType">
+                  <option value="all">All Events</option>
+                  <option value="down">DOWN</option>
+                  <option value="up">UP</option>
+                  <option value="zone_down">Zone DOWN</option>
+                  <option value="zone_up">Zone UP</option>
+                  <option value="escalation">Escalation</option>
+                </select>
+              </div>
+              <div class="field" style="display:flex;align-items:flex-end;">
+                <span class="muted" id="monRepSummaryText">Select range and click Generate Report.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-2">
+            <div class="card">
+              <h3>Downtime Across Nodes &amp; Zones (Minutes)</h3>
+              <canvas id="monChartDowntimeBar" height="190"></canvas>
+            </div>
+            <div class="card">
+              <h3>Outage Counts Over Time</h3>
+              <canvas id="monChartOutageLine" height="190"></canvas>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Node-Level Report (Targets &amp; PPP Sessions)</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Node</th>
+                    <th>Type</th>
+                    <th>Incidents</th>
+                    <th>Total Downtime</th>
+                    <th>Availability %</th>
+                    <th>Incident History</th>
+                  </tr>
+                </thead>
+                <tbody id="monRepNodeBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Zone-Level Report</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Zone</th>
+                    <th>Incidents</th>
+                    <th>Zone Downtime</th>
+                    <th>Affected Nodes</th>
+                    <th>Mute Reason Tags</th>
+                    <th>Maintenance</th>
+                  </tr>
+                </thead>
+                <tbody id="monRepZoneBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
 
@@ -1098,10 +1599,11 @@
     }
 
     function switchTab(name) {
-      document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+      document.querySelectorAll("#mainTabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
       document.querySelectorAll("section[id^='tab-']").forEach((s) => s.classList.add("hidden"));
       const sec = $(`tab-${name}`);
       if (sec) sec.classList.remove("hidden");
+      window.dispatchEvent(new CustomEvent("teleschedule:tab-change", { detail: { tab: name } }));
     }
 
     function formatIsoDate(y, m, d) {
@@ -2138,7 +2640,7 @@
     $("btnQuickUpgrade").onclick = () => switchTab("billing");
     $("btnOpenLibTemplates").onclick = () => switchTab("library");
 
-    document.querySelectorAll(".tab").forEach((b) => {
+    document.querySelectorAll("#mainTabs .tab").forEach((b) => {
       b.onclick = () => switchTab(b.dataset.tab);
     });
 
@@ -2765,6 +3267,12 @@
         if (e && e.code) showAuthError(e.code, e.message);
       });
 
+      window.__teleScheduleMonitorBridge = {
+        getToken: async () => (auth?.currentUser ? auth.currentUser.getIdToken() : ""),
+        isSignedIn: () => Boolean(auth?.currentUser),
+        toast
+      };
+
       onAuthStateChanged(auth, async (user) => {
         const bar = $("userbar");
         bar.innerHTML = "";
@@ -2776,6 +3284,7 @@
           const b = el("button", { class: "btn" }, "Sign in with Google");
           b.onclick = signInGoogle;
           bar.appendChild(b);
+          window.dispatchEvent(new CustomEvent("teleschedule:auth-change", { detail: { signedIn: false } }));
           return;
         }
         try {
@@ -2783,6 +3292,7 @@
           $("loginCard").classList.add("hidden");
           $("appShell").classList.remove("hidden");
           await refreshMe();
+          window.dispatchEvent(new CustomEvent("teleschedule:auth-change", { detail: { signedIn: true } }));
 
           bar.appendChild(el("span", { class: "muted" }, user.email || user.displayName || "Signed in"));
           if (state.isAdmin) {
@@ -2797,5 +3307,6 @@
       });
     }
   </script>
+  <script type="module" src="/monitor.js"></script>
 </body>
 </html>

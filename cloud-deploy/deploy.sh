@@ -98,7 +98,15 @@ else
   echo "  - Reusing existing TELESCHEDULE_CRON_SECRET."
 fi
 
-SECRETS_ARG="CRON_SECRET=TELESCHEDULE_CRON_SECRET:latest"
+if ! gcloud secrets describe TELESCHEDULE_MONITOR_KEY --project="${PROJECT_ID}" >/dev/null 2>&1; then
+  GENERATED_MON_KEY="$(openssl rand -hex 32)"
+  upsert_secret "TELESCHEDULE_MONITOR_KEY" "${GENERATED_MON_KEY}"
+  echo "  - Created TELESCHEDULE_MONITOR_KEY (AES-256-GCM router credential encryption)."
+else
+  echo "  - Reusing existing TELESCHEDULE_MONITOR_KEY."
+fi
+
+SECRETS_ARG="CRON_SECRET=TELESCHEDULE_CRON_SECRET:latest,MONITOR_ENCRYPTION_KEY=TELESCHEDULE_MONITOR_KEY:latest"
 
 read -r -p "Configure PayU India credentials now? (y/N — skip to start with 0%-fee Direct UPI): " SETUP_PAYU
 if [[ "${SETUP_PAYU,,}" == "y" || "${SETUP_PAYU,,}" == "yes" ]]; then
@@ -220,6 +228,25 @@ else
     --schedule="* * * * *" \
     --time-zone="${TIMEZONE}" \
     --uri="${SERVICE_URL}/api/cron/run-schedules" \
+    --http-method=POST \
+    --headers="X-Cron-Secret=${CRON_SECRET_VAL}" >/dev/null
+fi
+
+MONITOR_JOB="teleschedule-monitor-runner"
+if gcloud scheduler jobs describe "${MONITOR_JOB}" --location="${REGION}" >/dev/null 2>&1; then
+  gcloud scheduler jobs update http "${MONITOR_JOB}" \
+    --location="${REGION}" \
+    --schedule="* * * * *" \
+    --time-zone="${TIMEZONE}" \
+    --uri="${SERVICE_URL}/api/cron/run-monitor" \
+    --http-method=POST \
+    --update-headers="X-Cron-Secret=${CRON_SECRET_VAL}" >/dev/null
+else
+  gcloud scheduler jobs create http "${MONITOR_JOB}" \
+    --location="${REGION}" \
+    --schedule="* * * * *" \
+    --time-zone="${TIMEZONE}" \
+    --uri="${SERVICE_URL}/api/cron/run-monitor" \
     --http-method=POST \
     --headers="X-Cron-Secret=${CRON_SECRET_VAL}" >/dev/null
 fi

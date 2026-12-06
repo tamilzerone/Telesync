@@ -7,9 +7,12 @@ import com.example.data.export.BackupExportManager
 import com.example.data.local.AppDatabase
 import com.example.data.local.BotConfigStore
 import com.example.data.local.MessageTemplateEntity
+import com.example.data.monitor.MonitorPreferencesStore
+import com.example.data.monitor.MonitorRepository
 import com.example.data.remote.TelegramApiService
 import com.example.data.repository.TelegramRepository
 import com.example.webpanel.WebPanelServer
+import com.example.worker.MonitorNotificationHelper
 import com.example.worker.NotificationHelper
 import com.example.worker.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +32,8 @@ class AppContainer(val application: Application) {
         com.example.data.repository.OfficeOpsSyncManager(database, botConfigStore, telegramRepository)
     val subscriptionRepository: SubscriptionRepository = SubscriptionRepository(application)
     val paymentGatewayManager: PaymentGatewayManager = PaymentGatewayManager()
+    val monitorPreferencesStore: MonitorPreferencesStore = MonitorPreferencesStore(application)
+    val monitorRepository: MonitorRepository = MonitorRepository(monitorPreferencesStore)
     val webPanelServer: WebPanelServer = WebPanelServer(
         context = application,
         database = database,
@@ -52,6 +57,7 @@ class TelePulseApplication : Application() {
         super.onCreate()
         container = AppContainer(this)
         NotificationHelper.ensureChannel(this)
+        MonitorNotificationHelper.ensureChannels(this)
         seedDefaultTemplatesOnce()
     }
 

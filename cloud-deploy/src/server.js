@@ -29,6 +29,8 @@ import {
   verifyPayuReverseHash,
   verifyRazorpayWebhookSignature
 } from "./paymentHelpers.js";
+import { createMonitorRouter } from "./monitor/routes.js";
+import { runMonitorCronAcrossUsers } from "./monitor/engine.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, "../public");
@@ -221,10 +223,13 @@ app.get("/health", (_req, res) => {
   res.json({
     ok: true,
     service: "teleschedule-cloud",
-    version: "2.1-all-app-options",
+    version: "3.0-monitor-module",
     timezone: SCHEDULE_TIMEZONE
   });
 });
+
+// ================= MONITOR MODULE API (MikroTik + Cloud Dual-Source) =================
+app.use("/api/monitor", createMonitorRouter({ db, requireAuth }));
 
 // Public Firebase Web App config (public client identifiers only — never private keys)
 app.get("/config.js", (_req, res) => {
@@ -1988,6 +1993,40 @@ app.post("/api/cron/run-schedules", async (req, res) => {
   }
 });
 
+// Monitor cron runner: Cloud Scheduler calls every 1 min; supports optional 2-pass 30s cadence (`?passes=2`)
+let isMonitorTickRunning = false;
+app.post("/api/cron/run-monitor", async (req, res) => {
+  const expectedSecret = (process.env.CRON_SECRET || "").trim();
+  const providedSecret = String(req.headers["x-cron-secret"] || "");
+  if (!expectedSecret || !timingSafeStringEqual(expectedSecret, providedSecret)) {
+    return res.status(401).json({ error: "Unauthorized monitor cron trigger." });
+  }
+  if (isMonitorTickRunning) {
+    return res.status(200).json({ ok: true, skipped: true, reason: "Previous monitor tick still running." });
+  }
+  isMonitorTickRunning = true;
+  try {
+    const pollSec = Math.max(10, Math.min(60, Number(process.env.MONITOR_POLL_INTERVAL_SECONDS || 30)));
+    const passes = Math.min(2, Math.max(1, Number(req.query?.passes || (pollSec <= 30 ? 2 : 1))));
+    const passResults = [];
+    for (let i = 0; i < passes; i++) {
+      const started = Date.now();
+      const s = await runMonitorCronAcrossUsers(db, { nowMs: started, FieldValue });
+      passResults.push({ pass: i + 1, ...s });
+      if (i + 1 < passes) {
+        const elapsed = Date.now() - started;
+        const waitMs = Math.max(0, pollSec * 1000 - elapsed);
+        if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+      }
+    }
+    res.json({ ok: true, passes: passResults.length, results: passResults });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Monitor cron execution failed." });
+  } finally {
+    isMonitorTickRunning = false;
+  }
+});
+
 // ================= STATIC PUBLIC PORTALS =================
 
 function setNoCacheHtml(res) {
@@ -2015,4 +2054,20 @@ app.get("*", (_req, res) => {
 
 app.listen(PORT, () => {
   console.log(`TeleSchedule Cloud running on port ${PORT} (DB: ${DATABASE_ID})`);
+  // Optional in-process fixed-interval worker (enable on always-on Cloud Run with --min-instances=1 --no-cpu-throttling)
+  if (String(process.env.MONITOR_ENABLE_BG_WORKER || "").toLowerCase() === "true") {
+    const intervalSec = Math.max(10, Number(process.env.MONITOR_POLL_INTERVAL_SECONDS || 30));
+    console.log(`Monitor background worker enabled (interval: ${intervalSec}s)`);
+    setInterval(async () => {
+      if (isMonitorTickRunning) return;
+      isMonitorTickRunning = true;
+      try {
+        await runMonitorCronAcrossUsers(db, { nowMs: Date.now(), FieldValue });
+      } catch (err) {
+        console.error("Monitor background tick error:", err.message);
+      } finally {
+        isMonitorTickRunning = false;
+      }
+    }, intervalSec * 1000).unref();
+  }
 });
