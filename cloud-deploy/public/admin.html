@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TeleSchedule Cloud — Separate Admin Portal</title>
+  <style>
+    :root { --bg:#090d16; --card:#111827; --border:#1f2937; --text:#f8fafc; --muted:#94a3b8; --primary:#7c3aed; --ok:#10b981; --err:#ef4444; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+    header { display:flex; align-items:center; justify-content:space-between; padding:16px 24px; border-bottom:1px solid var(--border); background:#0f172a; flex-wrap:wrap; gap:12px; }
+    main { max-width:1180px; margin:24px auto; padding:0 16px 48px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:16px; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
+    button { background:var(--primary); color:#fff; border:none; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; }
+    button.sec { background:#1e293b; border:1px solid var(--border); }
+    button.ok { background:var(--ok); color:#052e16; }
+    button.danger { background:var(--err); }
+    input, select { width:100%; background:#090f1d; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px; margin-top:4px; margin-bottom:8px; font:inherit; }
+    label { font-size:13px; color:var(--muted); display:block; }
+    .chk { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text); margin:4px 0; }
+    .chk input { width:auto; margin:0; }
+    .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+    .tab { background:#1e293b; color:var(--muted); border:1px solid var(--border); }
+    .tab.active { background:var(--primary); color:#fff; }
+    .muted { color:var(--muted); font-size:13px; }
+    .hidden { display:none !important; }
+    .toast { position:fixed; bottom:20px; right:20px; background:#1e293b; border:1px solid var(--primary); padding:12px 16px; border-radius:10px; max-width:360px; z-index:99; }
+    a { color:#c4b5fd; }
+  </style>
+  <script src="/config.js"></script>
+</head>
+<body>
+  <header>
+    <div>
+      <strong style="font-size:18px;">TeleSchedule Cloud — Admin Portal</strong>
+      <div class="muted">Subscriptions • User Groups • Payment Approvals • Gateways</div>
+    </div>
+    <div class="row">
+      <a href="/">← Client Panel</a>
+      <span id="adminEmailLabel" class="muted">Not signed in</span>
+      <button id="signInBtn">Admin Google Sign-In</button>
+      <button id="signOutBtn" class="sec hidden">Sign Out</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="gateView" class="card" style="text-align:center; padding:40px 20px;">
+      <h2>Authorized Admin Access Only</h2>
+      <p class="muted">Sign in with your verified Admin Google account to manage client subscriptions and User Groups.</p>
+      <button id="heroSignInBtn">Sign in as Admin</button>
+    </div>
+
+    <div id="adminView" class="hidden">
+      <div class="tabs">
+        <button class="tab active" data-tab="subscribers">Subscribers</button>
+        <button class="tab" data-tab="groups">User Groups</button>
+        <button class="tab" data-tab="payments">Payments</button>
+        <button class="tab" data-tab="plans">INR Plans</button>
+        <button class="tab" data-tab="gateways">Gateways</button>
+      </div>
+
+      <section id="tab-subscribers">
+        <div class="card">
+          <h3>Client Subscriptions &amp; User Group Assignment</h3>
+          <div id="subscribersList"></div>
+        </div>
+      </section>
+
+      <section id="tab-groups" class="hidden">
+        <div class="card">
+          <h3>Create / Update User Group</h3>
+          <div class="grid">
+            <div><label>Group ID (optional)<input id="gId" placeholder="vip_clients" /></label></div>
+            <div><label>Group Name<input id="gName" placeholder="VIP Office Clients" /></label></div>
+            <div><label>Description<input id="gDesc" placeholder="Full web panel + broadcasts" /></label></div>
+            <div><label>Max Schedules<input id="gMaxSched" type="number" value="25" /></label></div>
+            <div><label>Max Broadcast Targets<input id="gMaxCast" type="number" value="50" /></label></div>
+          </div>
+          <div class="row" style="margin:8px 0 12px;">
+            <label class="chk"><input id="gWeb" type="checkbox" checked /> Web Panel</label>
+            <label class="chk"><input id="gMobile" type="checkbox" checked /> Mobile App</label>
+            <label class="chk"><input id="gCast" type="checkbox" checked /> Broadcasts</label>
+            <label class="chk"><input id="gReports" type="checkbox" checked /> Reports/Polls</label>
+            <label class="chk"><input id="gCloud" type="checkbox" checked /> Cloud Sync</label>
+          </div>
+          <button id="saveGroupBtn">Save User Group</button>
+        </div>
+        <div class="card">
+          <h3>Existing User Groups</h3>
+          <div id="groupsList"></div>
+        </div>
+      </section>
+
+      <section id="tab-payments" class="hidden">
+        <div class="card">
+          <h3>Payment Orders (Direct UPI &amp; PayU)</h3>
+          <div id="paymentsList"></div>
+        </div>
+      </section>
+
+      <section id="tab-plans" class="hidden">
+        <div class="card">
+          <h3>Create / Update Subscription Plan (INR)</h3>
+          <div class="grid">
+            <div><label>Plan ID<input id="pId" placeholder="pro_monthly" /></label></div>
+            <div><label>Plan Name<input id="pName" placeholder="Pro Office (Monthly)" /></label></div>
+            <div><label>Tagline<input id="pTagline" placeholder="Full Mobile + Public Web Panel" /></label></div>
+            <div><label>Price (INR)<input id="pPrice" type="number" value="299" /></label></div>
+            <div><label>Duration (Days)<input id="pDays" type="number" value="30" /></label></div>
+            <div><label>Max Schedules<input id="pMaxSched" type="number" value="25" /></label></div>
+          </div>
+          <div class="row" style="margin:8px 0 12px;">
+            <label class="chk"><input id="pWeb" type="checkbox" checked /> Web Access</label>
+            <label class="chk"><input id="pMobile" type="checkbox" checked /> Mobile Access</label>
+            <label class="chk"><input id="pActive" type="checkbox" checked /> Visible to Clients</label>
+          </div>
+          <button id="savePlanBtn">Save Plan</button>
+        </div>
+        <div class="card">
+          <h3>Active Plans</h3>
+          <div id="plansList"></div>
+        </div>
+      </section>
+
+      <section id="tab-gateways" class="hidden">
+        <div class="card">
+          <h3>Indian Payment Gateways &amp; Billing Settings</h3>
+          <div class="grid">
+            <div><label>Merchant Name<input id="bMerchant" /></label></div>
+            <div><label>Merchant UPI ID (0% Fee)<input id="bUpiVpa" placeholder="yourbusiness@upi" /></label></div>
+            <div><label>Support Email<input id="bEmail" /></label></div>
+            <div><label>Default Free Trial Days<input id="bTrial" type="number" value="7" /></label></div>
+          </div>
+          <div class="row" style="margin:10px 0 14px;">
+            <label class="chk"><input id="bUpiOn" type="checkbox" /> Enable Direct UPI (0% Fee)</label>
+            <label class="chk"><input id="bPayuOn" type="checkbox" /> Enable PayU India</label>
+            <label class="chk"><input id="bPayuTest" type="checkbox" /> PayU Sandbox / Test Mode</label>
+            <label class="chk"><input id="bRzpOn" type="checkbox" /> Enable Razorpay (Disabled for Future Update)</label>
+          </div>
+          <button id="saveBillingBtn">Save Gateway Settings</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.3.1/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.3.1/firebase-auth.js";
+
+    const cfg = window.TELESCHEDULE_FIREBASE_CONFIG || {};
+    if (!cfg.apiKey) {
+      document.getElementById("gateView").textContent =
+        "Cloud configuration incomplete: set FIREBASE_WEB_API_KEY and FIREBASE_WEB_APP_ID on Cloud Run (see DEPLOY_PUBLIC_CLOUD.md).";
+      throw new Error("Missing FIREBASE_WEB_API_KEY");
+    }
+    const fbApp = initializeApp(cfg);
+    const auth = getAuth(fbApp);
+    const provider = new GoogleAuthProvider();
+    let currentUser = null;
+    let dash = null;
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      setTimeout(() => el.classList.add("hidden"), 4000);
+    }
+    function clearEl(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+
+    async function api(path, options = {}) {
+      const token = await currentUser.getIdToken();
+      const res = await fetch(path, {
+        ...options,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(options.headers || {}) }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+      return data;
+    }
+
+    function renderDashboard() {
+      // Subscribers
+      const sList = document.getElementById("subscribersList");
+      clearEl(sList);
+      for (const u of dash.subscribers || []) {
+        const card = document.createElement("div");
+        card.className = "card";
+        const title = document.createElement("strong");
+        title.textContent = `${u.displayName || "Client"} (${u.email || u.id})`;
+        const info = document.createElement("div");
+        info.className = "muted";
+        const exp = u.expiresAtEpochMs ? new Date(u.expiresAtEpochMs).toLocaleDateString() : "N/A";
+        info.textContent = `Plan: ${u.planName} • Status: ${u.subscriptionStatus} • Expires: ${exp} • Group: ${u.userGroupName || "None"} • Schedules: ${u.maxSchedules}`;
+
+        const row = document.createElement("div");
+        row.className = "row";
+        row.style.marginTop = "10px";
+
+        const grpSel = document.createElement("select");
+        grpSel.style.maxWidth = "220px";
+        grpSel.style.margin = "0";
+        for (const g of dash.userGroups || []) {
+          const opt = document.createElement("option");
+          opt.value = g.id;
+          opt.textContent = g.name;
+          if (g.id === u.userGroupId) opt.selected = true;
+          grpSel.append(opt);
+        }
+        const assignBtn = document.createElement("button");
+        assignBtn.textContent = "Assign User Group";
+        assignBtn.onclick = async () => {
+          await api("/api/admin/user-groups/assign", {
+            method: "POST",
+            body: JSON.stringify({ userId: u.id, groupId: grpSel.value })
+          });
+          showToast("User Group applied to client.");
+          await loadDashboard();
+        };
+
+        const add30Btn = document.createElement("button");
+        add30Btn.className = "ok";
+        add30Btn.textContent = "+30d Active";
+        add30Btn.onclick = async () => {
+          await api(`/api/admin/subscribers/${encodeURIComponent(u.id)}`, {
+            method: "POST",
+            body: JSON.stringify({
+              subscriptionStatus: "ACTIVE",
+              webAccessEnabled: true,
+              mobileAccessEnabled: true,
+              broadcastEnabled: u.broadcastEnabled !== false,
+              reportsPollsEnabled: u.reportsPollsEnabled !== false,
+              cloudSyncEnabled: u.cloudSyncEnabled !== false,
+              maxSchedules: u.maxSchedules || 25,
+              maxBroadcastTargets: u.maxBroadcastTargets || 50,
+              extendDays: 30
+            })
+          });
+          showToast("Extended subscription by 30 days.");
+          await loadDashboard();
+        };
+
+        const suspBtn = document.createElement("button");
+        suspBtn.className = "danger";
+        suspBtn.textContent = u.subscriptionStatus === "SUSPENDED" ? "Unsuspend" : "Suspend";
+        suspBtn.onclick = async () => {
+          await api(`/api/admin/subscribers/${encodeURIComponent(u.id)}`, {
+            method: "POST",
+            body: JSON.stringify({
+              subscriptionStatus: u.subscriptionStatus === "SUSPENDED" ? "ACTIVE" : "SUSPENDED",
+              webAccessEnabled: u.webAccessEnabled,
+              mobileAccessEnabled: u.mobileAccessEnabled,
+              broadcastEnabled: u.broadcastEnabled !== false,
+              reportsPollsEnabled: u.reportsPollsEnabled !== false,
+              cloudSyncEnabled: u.cloudSyncEnabled !== false,
+              maxSchedules: u.maxSchedules || 10,
+              maxBroadcastTargets: u.maxBroadcastTargets || 10
+            })
+          });
+          showToast("Updated subscriber status.");
+          await loadDashboard();
+        };
+
+        row.append(grpSel, assignBtn, add30Btn, suspBtn);
+        card.append(title, info, row);
+        sList.append(card);
+      }
+
+      // User Groups
+      const gList = document.getElementById("groupsList");
+      clearEl(gList);
+      for (const g of dash.userGroups || []) {
+        const card = document.createElement("div");
+        card.className = "card";
+        const h = document.createElement("strong");
+        h.textContent = `${g.name} (${g.id})`;
+        const d = document.createElement("div");
+        d.className = "muted";
+        d.textContent = `${g.description || ""} • Web:${g.webPanelEnabled ? "ON" : "OFF"} • Mobile:${g.mobileAppEnabled ? "ON" : "OFF"} • Cast:${g.broadcastEnabled ? "ON" : "OFF"} • Reports:${g.reportsPollsEnabled ? "ON" : "OFF"} • Cloud:${g.cloudSyncEnabled ? "ON" : "OFF"} • MaxSched:${g.maxSchedules}`;
+        const row = document.createElement("div");
+        row.className = "row";
+        row.style.marginTop = "10px";
+        const applyBtn = document.createElement("button");
+        applyBtn.className = "ok";
+        applyBtn.textContent = "Apply to All Members";
+        applyBtn.onclick = async () => {
+          const r = await api("/api/admin/user-groups/apply", { method: "POST", body: JSON.stringify({ groupId: g.id }) });
+          showToast(`Synced group options to ${r.updatedCount} member(s).`);
+          await loadDashboard();
+        };
+        const delBtn = document.createElement("button");
+        delBtn.className = "danger";
+        delBtn.textContent = "Delete";
+        delBtn.onclick = async () => {
+          await api(`/api/admin/user-groups/${encodeURIComponent(g.id)}`, { method: "DELETE" });
+          showToast("Deleted User Group.");
+          await loadDashboard();
+        };
+        row.append(applyBtn, delBtn);
+        card.append(h, d, row);
+        gList.append(card);
+      }
+
+      // Payments
+      const payList = document.getElementById("paymentsList");
+      clearEl(payList);
+      for (const o of dash.orders || []) {
+        const card = document.createElement("div");
+        card.className = "card";
+        const h = document.createElement("strong");
+        h.textContent = `${o.userEmail} • ${o.planName} (₹${o.amountInr}) • ${o.gateway} • ${o.status}`;
+        const d = document.createElement("div");
+        d.className = "muted";
+        d.textContent = `Order: ${o.gatewayOrderId} • UTR/Ref: ${o.gatewayRef || "Pending"} ${o.payerUpiOrNote ? `• Note: ${o.payerUpiOrNote}` : ""}`;
+        card.append(h, d);
+        if (o.status !== "APPROVED") {
+          const row = document.createElement("div");
+          row.className = "row";
+          row.style.marginTop = "8px";
+          const appBtn = document.createElement("button");
+          appBtn.className = "ok";
+          appBtn.textContent = "Approve & Activate";
+          appBtn.onclick = async () => {
+            await api(`/api/admin/payments/${encodeURIComponent(o.id)}/approve`, { method: "POST", body: JSON.stringify({ remark: "Approved in Admin Portal" }) });
+            showToast("Payment approved and subscription activated!");
+            await loadDashboard();
+          };
+          const rejBtn = document.createElement("button");
+          rejBtn.className = "danger";
+          rejBtn.textContent = "Reject";
+          rejBtn.onclick = async () => {
+            await api(`/api/admin/payments/${encodeURIComponent(o.id)}/reject`, { method: "POST", body: JSON.stringify({ remark: "Rejected in Admin Portal" }) });
+            showToast("Payment rejected.");
+            await loadDashboard();
+          };
+          row.append(appBtn, rejBtn);
+          card.append(row);
+        }
+        payList.append(card);
+      }
+
+      // Plans
+      const pList = document.getElementById("plansList");
+      clearEl(pList);
+      for (const p of dash.plans || []) {
+        const div = document.createElement("div");
+        div.className = "muted";
+        div.style.padding = "8px 0";
+        div.style.borderBottom = "1px solid #1f2937";
+        div.textContent = `${p.name} (${p.id}) • ₹${p.priceInr} / ${p.durationDays}d • Web:${p.webAccessEnabled ? "ON" : "OFF"} • MaxSched:${p.maxSchedules}`;
+        pList.append(div);
+      }
+
+      // Billing Gateways
+      const b = dash.billing || {};
+      document.getElementById("bMerchant").value = b.merchantName || "ZERONE Tech";
+      document.getElementById("bUpiVpa").value = b.upiVpa || "";
+      document.getElementById("bEmail").value = b.supportEmail || "";
+      document.getElementById("bTrial").value = b.trialDays || 7;
+      document.getElementById("bUpiOn").checked = b.upiEnabled !== false;
+      document.getElementById("bPayuOn").checked = b.payuEnabled !== false;
+      document.getElementById("bPayuTest").checked = b.payuTestMode !== false;
+      document.getElementById("bRzpOn").checked = Boolean(b.razorpayEnabled);
+    }
+
+    async function loadDashboard() {
+      dash = await api("/api/admin/dashboard");
+      document.getElementById("gateView").classList.add("hidden");
+      document.getElementById("adminView").classList.remove("hidden");
+      renderDashboard();
+    }
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.dataset.tab;
+        ["subscribers", "groups", "payments", "plans", "gateways"].forEach((t) => {
+          document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== target);
+        });
+      };
+    });
+
+    document.getElementById("signInBtn").onclick = () => signInWithPopup(auth, provider);
+    document.getElementById("heroSignInBtn").onclick = () => signInWithPopup(auth, provider);
+    document.getElementById("signOutBtn").onclick = () => signOut(auth);
+
+    document.getElementById("saveGroupBtn").onclick = async () => {
+      try {
+        await api("/api/admin/user-groups", {
+          method: "POST",
+          body: JSON.stringify({
+            id: document.getElementById("gId").value,
+            name: document.getElementById("gName").value,
+            description: document.getElementById("gDesc").value,
+            maxSchedules: Number(document.getElementById("gMaxSched").value),
+            maxBroadcastTargets: Number(document.getElementById("gMaxCast").value),
+            webPanelEnabled: document.getElementById("gWeb").checked,
+            mobileAppEnabled: document.getElementById("gMobile").checked,
+            broadcastEnabled: document.getElementById("gCast").checked,
+            reportsPollsEnabled: document.getElementById("gReports").checked,
+            cloudSyncEnabled: document.getElementById("gCloud").checked
+          })
+        });
+        showToast("User Group saved.");
+        await loadDashboard();
+      } catch (e) { showToast(e.message); }
+    };
+
+    document.getElementById("savePlanBtn").onclick = async () => {
+      try {
+        await api("/api/admin/plans", {
+          method: "POST",
+          body: JSON.stringify({
+            id: document.getElementById("pId").value,
+            name: document.getElementById("pName").value,
+            tagline: document.getElementById("pTagline").value,
+            priceInr: Number(document.getElementById("pPrice").value),
+            durationDays: Number(document.getElementById("pDays").value),
+            maxSchedules: Number(document.getElementById("pMaxSched").value),
+            webAccessEnabled: document.getElementById("pWeb").checked,
+            mobileAccessEnabled: document.getElementById("pMobile").checked,
+            active: document.getElementById("pActive").checked
+          })
+        });
+        showToast("Subscription plan saved.");
+        await loadDashboard();
+      } catch (e) { showToast(e.message); }
+    };
+
+    document.getElementById("saveBillingBtn").onclick = async () => {
+      try {
+        await api("/api/admin/billing-config", {
+          method: "POST",
+          body: JSON.stringify({
+            merchantName: document.getElementById("bMerchant").value,
+            upiVpa: document.getElementById("bUpiVpa").value,
+            supportEmail: document.getElementById("bEmail").value,
+            trialDays: Number(document.getElementById("bTrial").value),
+            upiEnabled: document.getElementById("bUpiOn").checked,
+            payuEnabled: document.getElementById("bPayuOn").checked,
+            payuTestMode: document.getElementById("bPayuTest").checked,
+            razorpayEnabled: document.getElementById("bRzpOn").checked
+          })
+        });
+        showToast("Gateway settings updated.");
+        await loadDashboard();
+      } catch (e) { showToast(e.message); }
+    };
+
+    onAuthStateChanged(auth, async (user) => {
+      currentUser = user;
+      const signedIn = Boolean(user);
+      document.getElementById("signInBtn").classList.toggle("hidden", signedIn);
+      document.getElementById("signOutBtn").classList.toggle("hidden", !signedIn);
+      document.getElementById("adminEmailLabel").textContent = signedIn ? (user.email || "") : "Not signed in";
+      if (!signedIn) {
+        document.getElementById("adminView").classList.add("hidden");
+        document.getElementById("gateView").classList.remove("hidden");
+        return;
+      }
+      try {
+        await loadDashboard();
+      } catch (e) {
+        document.getElementById("adminView").classList.add("hidden");
+        document.getElementById("gateView").classList.remove("hidden");
+        showToast(e.message);
+      }
+    });
+  </script>
+</body>
+</html>

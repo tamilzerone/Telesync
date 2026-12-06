@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TeleSchedule Cloud — Client Web Panel</title>
+  <style>
+    :root { --bg:#0b1220; --card:#121b2e; --border:#24324d; --text:#f1f5f9; --muted:#94a3b8; --primary:#2563eb; --ok:#10b981; --warn:#f59e0b; --err:#ef4444; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+    header { display:flex; align-items:center; justify-content:space-between; padding:16px 24px; border-bottom:1px solid var(--border); background:#0f172a; flex-wrap:wrap; gap:12px; }
+    main { max-width:1080px; margin:24px auto; padding:0 16px 48px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:18px; }
+    .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
+    button { background:var(--primary); color:#fff; border:none; border-radius:9px; padding:10px 16px; font-weight:600; cursor:pointer; }
+    button.sec { background:#1e293b; border:1px solid var(--border); }
+    button.danger { background:var(--err); }
+    button.ok { background:var(--ok); color:#052e16; }
+    input, textarea, select { width:100%; background:#0b1324; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:10px; margin-top:4px; margin-bottom:10px; font:inherit; }
+    label { font-size:13px; color:var(--muted); display:block; }
+    .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+    .tab { background:#1e293b; color:var(--muted); border:1px solid var(--border); }
+    .tab.active { background:var(--primary); color:#fff; border-color:var(--primary); }
+    .badge { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#1e293b; color:#93c5fd; margin-right:6px; margin-top:4px; }
+    .badge.ok { background:#064e3b; color:#6ee7b7; }
+    .badge.warn { background:#451a03; color:#fcd34d; }
+    .muted { color:var(--muted); font-size:13px; }
+    .hidden { display:none !important; }
+    .toast { position:fixed; bottom:20px; right:20px; background:#1e293b; border:1px solid var(--primary); padding:12px 16px; border-radius:10px; max-width:360px; z-index:99; }
+    a { color:#60a5fa; }
+  </style>
+  <script src="/config.js"></script>
+</head>
+<body>
+  <header>
+    <div>
+      <strong style="font-size:18px;">TeleSchedule Cloud</strong>
+      <div class="muted">24/7 Cloud Automation • Synced with Android App</div>
+    </div>
+    <div class="row" id="authBar">
+      <a id="adminPortalLink" href="/admin" class="hidden" style="margin-right:8px;">Open Admin Portal →</a>
+      <span id="userLabel" class="muted">Not signed in</span>
+      <button id="signInBtn">Sign in with Google</button>
+      <button id="signOutBtn" class="sec hidden">Sign Out</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="signedOutView" class="card" style="text-align:center; padding:40px 20px;">
+      <h2>Sign in to TeleSchedule Cloud</h2>
+      <p class="muted">Manage your 24/7 cloud Telegram schedules, multi-group broadcasts, and subscription plan from any browser.</p>
+      <button id="heroSignInBtn" style="margin-top:10px;">Continue with Google</button>
+    </div>
+
+    <div id="appView" class="hidden">
+      <div class="card" id="statusCard"></div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="schedules">Cloud Schedules</button>
+        <button class="tab" data-tab="broadcast">Broadcast</button>
+        <button class="tab" data-tab="bot">Cloud Bot Setup</button>
+        <button class="tab" data-tab="billing">Subscription &amp; Billing</button>
+      </div>
+
+      <section id="tab-schedules">
+        <div class="card">
+          <h3>Create Cloud Schedule</h3>
+          <div class="grid">
+            <div><label>Title<input id="sTitle" placeholder="Daily Standup Reminder" /></label></div>
+            <div><label>Chat ID Override (optional)<input id="sChatId" placeholder="-1001234567890 or @channel" /></label></div>
+            <div><label>Start Hour (0–23)<input id="sHour" type="number" min="0" max="23" value="9" /></label></div>
+            <div><label>Start Minute (0–59)<input id="sMin" type="number" min="0" max="59" value="0" /></label></div>
+            <div><label>Interval Value<input id="sIntervalVal" type="number" min="1" value="1" /></label></div>
+            <div><label>Interval Unit
+              <select id="sIntervalUnit">
+                <option value="DAYS">DAYS</option>
+                <option value="HOURS">HOURS</option>
+                <option value="MINUTES">MINUTES</option>
+                <option value="WEEKS">WEEKS</option>
+              </select>
+            </label></div>
+            <div><label>Active Days (1=Mon..7=Sun)<input id="sDays" value="1,2,3,4,5" /></label></div>
+          </div>
+          <label>Message<textarea id="sMsg" rows="3" placeholder="Team, please submit your daily update!"></textarea></label>
+          <button id="saveScheduleBtn">Save to Cloud TeleSchedule</button>
+        </div>
+        <div class="card">
+          <h3>Synced Cloud Schedules</h3>
+          <div id="schedulesList"></div>
+        </div>
+      </section>
+
+      <section id="tab-broadcast" class="hidden">
+        <div class="card">
+          <h3>Multi-Target Cloud Broadcast</h3>
+          <label>Target Chat IDs (comma or newline separated)<textarea id="bTargets" rows="3" placeholder="-1001111111111, -1002222222222"></textarea></label>
+          <label>Broadcast Message<textarea id="bMessage" rows="4" placeholder="Important office announcement..."></textarea></label>
+          <button id="sendBroadcastBtn">Send Broadcast Now</button>
+        </div>
+      </section>
+
+      <section id="tab-bot" class="hidden">
+        <div class="card">
+          <h3>24/7 Cloud Telegram Bot Configuration</h3>
+          <p class="muted">Required so Google Cloud Scheduler can send your schedules 24/7 even when your phone is turned off. Your token is stored server-side only.</p>
+          <div id="botStatusBadge" class="muted" style="margin-bottom:12px;"></div>
+          <label>Telegram Bot Token (from @BotFather)<input id="tgBotToken" type="password" placeholder="123456789:AA..." /></label>
+          <label>Default Target Chat ID<input id="tgDefaultChat" placeholder="-1001234567890" /></label>
+          <button id="saveBotBtn">Save Cloud Bot Settings</button>
+        </div>
+      </section>
+
+      <section id="tab-billing" class="hidden">
+        <div class="card">
+          <h3>Upgrade Subscription Plan (INR)</h3>
+          <div id="gatewayNote" class="muted" style="margin-bottom:12px;"></div>
+          <div id="plansGrid" class="grid"></div>
+        </div>
+        <div id="upiBox" class="card hidden">
+          <h3>Complete Zero-Fee Direct UPI Payment</h3>
+          <p id="upiInstructions" class="muted"></p>
+          <div class="row" style="margin-bottom:12px;">
+            <a id="upiPayLink" href="#" class="badge ok" style="text-decoration:none; padding:10px 14px;">Open UPI App</a>
+          </div>
+          <label>12-Digit UPI UTR / Reference Number<input id="upiUtrInput" placeholder="e.g. 421598765432" /></label>
+          <label>Optional Note / Payer UPI ID<input id="upiNoteInput" placeholder="yourname@okaxis" /></label>
+          <button id="submitUtrBtn" class="ok">Submit UTR for Admin Verification</button>
+        </div>
+        <div class="card">
+          <h3>Your Payment Orders</h3>
+          <div id="ordersList"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.3.1/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.3.1/firebase-auth.js";
+
+    const cfg = window.TELESCHEDULE_FIREBASE_CONFIG || {};
+    if (!cfg.apiKey) {
+      document.getElementById("signedOutView").textContent =
+        "Cloud configuration incomplete: set FIREBASE_WEB_API_KEY and FIREBASE_WEB_APP_ID on Cloud Run (see DEPLOY_PUBLIC_CLOUD.md).";
+      throw new Error("Missing FIREBASE_WEB_API_KEY");
+    }
+
+    const fbApp = initializeApp(cfg);
+    const auth = getAuth(fbApp);
+    const provider = new GoogleAuthProvider();
+    let currentUser = null;
+    let state = null;
+    let activeUpiOrderId = null;
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      setTimeout(() => el.classList.add("hidden"), 4000);
+    }
+
+    async function api(path, options = {}) {
+      const token = await currentUser.getIdToken();
+      const res = await fetch(path, {
+        ...options,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(options.headers || {}) }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      return data;
+    }
+
+    function clearEl(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+    function makeBadge(text, cls = "") {
+      const s = document.createElement("span");
+      s.className = `badge ${cls}`.trim();
+      s.textContent = text;
+      return s;
+    }
+
+    function renderAll() {
+      const sub = state.subscription || {};
+      const statusCard = document.getElementById("statusCard");
+      clearEl(statusCard);
+      const h = document.createElement("h3");
+      h.style.margin = "0 0 6px";
+      h.textContent = `${sub.planName || "Starter Trial"} — ${sub.subscriptionStatus || "TRIAL"}`;
+      const p = document.createElement("div");
+      p.className = "muted";
+      const expiry = sub.expiresAtEpochMs ? new Date(sub.expiresAtEpochMs).toLocaleDateString() : "Not set";
+      p.textContent = `User Group: ${sub.userGroupName || "Starter Clients"} • Valid Until: ${expiry} • Schedules Quota: ${sub.maxSchedules || 3}`;
+      const badges = document.createElement("div");
+      badges.append(
+        makeBadge(`Web Panel: ${sub.webAccessEnabled ? "ON" : "OFF"}`, sub.webAccessEnabled ? "ok" : "warn"),
+        makeBadge(`Broadcasts: ${sub.broadcastEnabled !== false ? "ON" : "OFF"}`, sub.broadcastEnabled !== false ? "ok" : "warn"),
+        makeBadge(`Reports/Polls: ${sub.reportsPollsEnabled !== false ? "ON" : "OFF"}`, sub.reportsPollsEnabled !== false ? "ok" : "warn"),
+        makeBadge(`Cloud Sync: ${sub.cloudSyncEnabled !== false ? "ON" : "OFF"}`, sub.cloudSyncEnabled !== false ? "ok" : "warn")
+      );
+      statusCard.append(h, p, badges);
+
+      document.getElementById("adminPortalLink").classList.toggle("hidden", !state.isAdmin);
+      document.getElementById("botStatusBadge").textContent = state.telegramConfigured
+        ? `Cloud Telegram Bot Connected (Default Chat: ${state.defaultChatId || "Not set"})`
+        : "No Cloud Telegram Bot configured yet.";
+      document.getElementById("tgDefaultChat").value = state.defaultChatId || "";
+
+      // Schedules
+      const sList = document.getElementById("schedulesList");
+      clearEl(sList);
+      if (!state.schedules?.length) {
+        const empty = document.createElement("p");
+        empty.className = "muted";
+        empty.textContent = "No cloud schedules yet. Create one above or sync from the Android app.";
+        sList.append(empty);
+      } else {
+        for (const item of state.schedules) {
+          const box = document.createElement("div");
+          box.className = "card";
+          const title = document.createElement("strong");
+          title.textContent = `${item.title} (${String(item.startHour).padStart(2, "0")}:${String(item.startMinute).padStart(2, "0")} • every ${item.intervalValue} ${item.intervalUnit})`;
+          const msg = document.createElement("p");
+          msg.className = "muted";
+          msg.textContent = item.message;
+          const meta = document.createElement("div");
+          meta.className = "muted";
+          meta.textContent = `Status: ${item.enabled ? "Enabled" : "Paused"} • Last Cloud Run: ${item.lastCloudRunStatus || "Pending"}`;
+          const actions = document.createElement("div");
+          actions.className = "row";
+          actions.style.marginTop = "10px";
+          const delBtn = document.createElement("button");
+          delBtn.className = "danger";
+          delBtn.textContent = "Delete";
+          delBtn.onclick = async () => {
+            await api(`/api/schedules/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+            showToast("Schedule deleted from cloud.");
+            await loadData();
+          };
+          actions.append(delBtn);
+          box.append(title, msg, meta, actions);
+          sList.append(box);
+        }
+      }
+
+      // Billing Plans
+      const b = state.billing || {};
+      document.getElementById("gatewayNote").textContent = b.razorpayEnabled
+        ? "Available Indian gateways: Direct UPI (0% Fee), PayU India, Razorpay."
+        : "Active Indian gateways: Zero-Fee Direct UPI & PayU India. (Razorpay is disabled for now and will be enabled in a future update.)";
+
+      const pGrid = document.getElementById("plansGrid");
+      clearEl(pGrid);
+      for (const plan of state.plans || []) {
+        if (Number(plan.priceInr || 0) <= 0) continue;
+        const card = document.createElement("div");
+        card.className = "card";
+        const name = document.createElement("h4");
+        name.style.margin = "0 0 6px";
+        name.textContent = `${plan.name} — ₹${plan.priceInr} / ${plan.durationDays}d`;
+        const tag = document.createElement("p");
+        tag.className = "muted";
+        tag.textContent = plan.tagline || "";
+        const row = document.createElement("div");
+        row.className = "row";
+        if (b.upiEnabled !== false) {
+          const upiBtn = document.createElement("button");
+          upiBtn.className = "ok";
+          upiBtn.textContent = "Pay via UPI (0% Fee)";
+          upiBtn.onclick = () => startUpiCheckout(plan.id);
+          row.append(upiBtn);
+        }
+        if (b.payuEnabled !== false) {
+          const payuBtn = document.createElement("button");
+          payuBtn.textContent = "Pay via PayU India";
+          payuBtn.onclick = () => startPayuCheckout(plan.id);
+          row.append(payuBtn);
+        }
+        card.append(name, tag, row);
+        pGrid.append(card);
+      }
+
+      // Orders
+      const oList = document.getElementById("ordersList");
+      clearEl(oList);
+      if (!state.orders?.length) {
+        const empty = document.createElement("p");
+        empty.className = "muted";
+        empty.textContent = "No payment orders yet.";
+        oList.append(empty);
+      } else {
+        for (const o of state.orders) {
+          const row = document.createElement("div");
+          row.className = "muted";
+          row.style.padding = "8px 0";
+          row.style.borderBottom = "1px solid #24324d";
+          row.textContent = `${o.planName} • ₹${o.amountInr} • ${o.gateway} • ${o.status}${o.gatewayRef ? ` • Ref: ${o.gatewayRef}` : ""}`;
+          oList.append(row);
+        }
+      }
+    }
+
+    async function startUpiCheckout(planId) {
+      try {
+        const res = await api("/api/payments/upi/init", { method: "POST", body: JSON.stringify({ planId }) });
+        activeUpiOrderId = res.orderId;
+        document.getElementById("upiBox").classList.remove("hidden");
+        document.getElementById("upiInstructions").textContent =
+          `Pay ₹${res.amountInr} to UPI ID ${res.upiVpa} (Ref: ${res.gatewayOrderId}), then enter the 12-digit UTR below.`;
+        const link = document.getElementById("upiPayLink");
+        link.href = res.upiLink.startsWith("upi://") ? res.upiLink : "#";
+        showToast("Direct UPI order created.");
+      } catch (e) { showToast(e.message); }
+    }
+
+    async function startPayuCheckout(planId) {
+      try {
+        const res = await api("/api/payments/payu/init", { method: "POST", body: JSON.stringify({ planId }) });
+        if (!res.actionUrl.startsWith("https://")) throw new Error("Invalid PayU URL");
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = res.actionUrl;
+        for (const [k, v] of Object.entries(res.fields || {})) {
+          const inp = document.createElement("input");
+          inp.type = "hidden";
+          inp.name = k;
+          inp.value = String(v);
+          form.append(inp);
+        }
+        document.body.append(form);
+        form.submit();
+      } catch (e) { showToast(e.message); }
+    }
+
+    async function loadData() {
+      state = await api("/api/me");
+      renderAll();
+    }
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.dataset.tab;
+        ["schedules", "broadcast", "bot", "billing"].forEach((t) => {
+          document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== target);
+        });
+      };
+    });
+
+    document.getElementById("signInBtn").onclick = () => signInWithPopup(auth, provider);
+    document.getElementById("heroSignInBtn").onclick = () => signInWithPopup(auth, provider);
+    document.getElementById("signOutBtn").onclick = () => signOut(auth);
+
+    document.getElementById("saveScheduleBtn").onclick = async () => {
+      try {
+        await api("/api/schedules", {
+          method: "POST",
+          body: JSON.stringify({
+            title: document.getElementById("sTitle").value,
+            message: document.getElementById("sMsg").value,
+            chatIdOverride: document.getElementById("sChatId").value,
+            startHour: Number(document.getElementById("sHour").value),
+            startMinute: Number(document.getElementById("sMin").value),
+            intervalValue: Number(document.getElementById("sIntervalVal").value),
+            intervalUnit: document.getElementById("sIntervalUnit").value,
+            activeDaysCsv: document.getElementById("sDays").value,
+            enabled: true
+          })
+        });
+        document.getElementById("sTitle").value = "";
+        document.getElementById("sMsg").value = "";
+        showToast("Cloud schedule saved & synced!");
+        await loadData();
+      } catch (e) { showToast(e.message); }
+    };
+
+    document.getElementById("sendBroadcastBtn").onclick = async () => {
+      try {
+        const chatIds = document.getElementById("bTargets").value.split(/[\s,]+/).filter(Boolean);
+        const res = await api("/api/broadcast", {
+          method: "POST",
+          body: JSON.stringify({ chatIds, message: document.getElementById("bMessage").value })
+        });
+        showToast(`Broadcast delivered to ${res.sent}/${res.total} targets.`);
+      } catch (e) { showToast(e.message); }
+    };
+
+    document.getElementById("saveBotBtn").onclick = async () => {
+      try {
+        const res = await api("/api/me/telegram-config", {
+          method: "POST",
+          body: JSON.stringify({
+            botToken: document.getElementById("tgBotToken").value,
+            defaultChatId: document.getElementById("tgDefaultChat").value
+          })
+        });
+        document.getElementById("tgBotToken").value = "";
+        showToast(res.message);
+        await loadData();
+      } catch (e) { showToast(e.message); }
+    };
+
+    document.getElementById("submitUtrBtn").onclick = async () => {
+      try {
+        const res = await api("/api/payments/upi/submit", {
+          method: "POST",
+          body: JSON.stringify({
+            orderId: activeUpiOrderId,
+            utr: document.getElementById("upiUtrInput").value,
+            note: document.getElementById("upiNoteInput").value
+          })
+        });
+        document.getElementById("upiBox").classList.add("hidden");
+        showToast(res.message);
+        await loadData();
+      } catch (e) { showToast(e.message); }
+    };
+
+    onAuthStateChanged(auth, async (user) => {
+      currentUser = user;
+      const signedIn = Boolean(user);
+      document.getElementById("signInBtn").classList.toggle("hidden", signedIn);
+      document.getElementById("signOutBtn").classList.toggle("hidden", !signedIn);
+      document.getElementById("signedOutView").classList.toggle("hidden", signedIn);
+      document.getElementById("appView").classList.toggle("hidden", !signedIn);
+      document.getElementById("userLabel").textContent = signedIn ? (user.email || user.displayName) : "Not signed in";
+      if (signedIn) {
+        try { await loadData(); } catch (e) { showToast(e.message); }
+      }
+    });
+  </script>
+</body>
+</html>

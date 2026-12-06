@@ -1,0 +1,435 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened global primitive helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'tamilmaran@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // 3. Entity validation blueprints (called on EVERY create & update)
+
+    function isValidAdminRecord(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 160 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUserSubscription(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.email is string && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        data.planId is string && isValidId(data.planId) &&
+        data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+        data.subscriptionStatus is string && data.subscriptionStatus in ['TRIAL', 'ACTIVE', 'EXPIRED', 'SUSPENDED'] &&
+        data.webAccessEnabled is bool &&
+        data.mobileAccessEnabled is bool &&
+        data.maxSchedules is int && data.maxSchedules >= 0 && data.maxSchedules <= 5000 &&
+        data.maxBroadcastTargets is int && data.maxBroadcastTargets >= 0 && data.maxBroadcastTargets <= 500 &&
+        data.expiresAtEpochMs is int && data.expiresAtEpochMs >= 0 &&
+        (!('lastPaymentGateway' in data) || (data.lastPaymentGateway is string && data.lastPaymentGateway.size() <= 40)) &&
+        (!('lastPaymentRef' in data) || (data.lastPaymentRef is string && data.lastPaymentRef.size() <= 160)) &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500)) &&
+        (!('userGroupId' in data) || (data.userGroupId is string && isValidId(data.userGroupId))) &&
+        (!('userGroupName' in data) || (data.userGroupName is string && data.userGroupName.size() <= 80)) &&
+        (!('broadcastEnabled' in data) || data.broadcastEnabled is bool) &&
+        (!('reportsPollsEnabled' in data) || data.reportsPollsEnabled is bool) &&
+        (!('cloudSyncEnabled' in data) || data.cloudSyncEnabled is bool) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserGroup(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.webPanelEnabled is bool &&
+        data.mobileAppEnabled is bool &&
+        data.broadcastEnabled is bool &&
+        data.reportsPollsEnabled is bool &&
+        data.cloudSyncEnabled is bool &&
+        data.maxSchedules is int && data.maxSchedules >= 1 && data.maxSchedules <= 5000 &&
+        data.maxBroadcastTargets is int && data.maxBroadcastTargets >= 1 && data.maxBroadcastTargets <= 500 &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudSchedule(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.localId is int && data.localId >= 0 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 4096 &&
+        data.scheduleType is string && data.scheduleType.size() >= 1 && data.scheduleType.size() <= 40 &&
+        (!('chatIdOverride' in data) || (data.chatIdOverride is string && data.chatIdOverride.size() <= 64)) &&
+        data.intervalValue is int && data.intervalValue >= 1 && data.intervalValue <= 3650 &&
+        data.intervalUnit is string && data.intervalUnit in ['MINUTES', 'HOURS', 'DAYS'] &&
+        data.startHour is int && data.startHour >= 0 && data.startHour <= 23 &&
+        data.startMinute is int && data.startMinute >= 0 && data.startMinute <= 59 &&
+        data.activeDaysCsv is string && data.activeDaysCsv.size() <= 32 &&
+        data.parseMode is string && data.parseMode in ['NONE', 'HTML', 'MARKDOWN_V2'] &&
+        data.silentNotification is bool &&
+        data.autoPin is bool &&
+        data.deletePreviousMessage is bool &&
+        (!('actionButtonsSerialized' in data) || (data.actionButtonsSerialized is string && data.actionButtonsSerialized.size() <= 512)) &&
+        data.enabled is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSubscriptionPlan(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.tagline is string && data.tagline.size() <= 200 &&
+        data.priceInr is int && data.priceInr >= 0 && data.priceInr <= 500000 &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+        data.webAccessEnabled is bool &&
+        data.mobileAccessEnabled is bool &&
+        data.maxSchedules is int && data.maxSchedules >= 1 && data.maxSchedules <= 5000 &&
+        data.maxBroadcastTargets is int && data.maxBroadcastTargets >= 1 && data.maxBroadcastTargets <= 500 &&
+        (!('featuresCsv' in data) || (data.featuresCsv is string && data.featuresCsv.size() <= 1000)) &&
+        data.active is bool &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPaymentOrder(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.userEmail is string && data.userEmail.size() <= 160 &&
+        data.userName is string && data.userName.size() <= 120 &&
+        data.planId is string && isValidId(data.planId) &&
+        data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+        data.amountInr is int && data.amountInr >= 1 && data.amountInr <= 500000 &&
+        data.gateway is string && data.gateway in ['RAZORPAY', 'PAYU', 'UPI_DIRECT'] &&
+        data.status is string && data.status in ['PENDING', 'SUBMITTED', 'APPROVED', 'REJECTED'] &&
+        data.gatewayOrderId is string && data.gatewayOrderId.size() >= 1 && data.gatewayOrderId.size() <= 160 &&
+        (!('gatewayRef' in data) || (data.gatewayRef is string && data.gatewayRef.size() <= 160)) &&
+        (!('paymentUrl' in data) || (data.paymentUrl is string && data.paymentUrl.size() <= 1000)) &&
+        (!('payerUpiOrNote' in data) || (data.payerUpiOrNote is string && data.payerUpiOrNote.size() <= 200)) &&
+        (!('reviewedByEmail' in data) || (data.reviewedByEmail is string && data.reviewedByEmail.size() <= 160)) &&
+        (!('adminRemark' in data) || (data.adminRemark is string && data.adminRemark.size() <= 400)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBillingConfig(data) {
+      return data.merchantName is string && data.merchantName.size() >= 1 && data.merchantName.size() <= 100 &&
+        data.upiVpa is string && data.upiVpa.size() <= 120 &&
+        data.upiEnabled is bool &&
+        data.razorpayEnabled is bool &&
+        data.payuEnabled is bool &&
+        data.payuTestMode is bool &&
+        data.supportEmail is string && data.supportEmail.size() <= 160 &&
+        data.trialDays is int && data.trialDays >= 0 && data.trialDays <= 90 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 4. Collection rules
+
+    // Admin role registry
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(adminUid) &&
+        incoming().keys().hasAll(['email', 'grantedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['email', 'grantedBy', 'createdAt']) &&
+        isValidAdminRecord(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // User subscriptions & PII (strictly isolated to owner or Admin)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'email', 'displayName', 'planId', 'planName',
+          'subscriptionStatus', 'webAccessEnabled', 'mobileAccessEnabled',
+          'maxSchedules', 'maxBroadcastTargets', 'expiresAtEpochMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'email', 'displayName', 'planId', 'planName',
+          'subscriptionStatus', 'webAccessEnabled', 'mobileAccessEnabled',
+          'maxSchedules', 'maxBroadcastTargets', 'expiresAtEpochMs',
+          'lastPaymentGateway', 'lastPaymentRef', 'adminNote',
+          'userGroupId', 'userGroupName', 'broadcastEnabled',
+          'reportsPollsEnabled', 'cloudSyncEnabled',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserSubscription(incoming()) &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().userId == request.auth.uid &&
+            incoming().planId == 'free_trial' &&
+            incoming().subscriptionStatus == 'TRIAL' &&
+            incoming().webAccessEnabled == false &&
+            incoming().mobileAccessEnabled == true &&
+            incoming().maxSchedules == 3 &&
+            incoming().maxBroadcastTargets == 5 &&
+            (!('userGroupId' in incoming()) || incoming().userGroupId == 'starter_clients') &&
+            (!('broadcastEnabled' in incoming()) || incoming().broadcastEnabled == true) &&
+            (!('reportsPollsEnabled' in incoming()) || incoming().reportsPollsEnabled == true) &&
+            (!('cloudSyncEnabled' in incoming()) || incoming().cloudSyncEnabled == true) &&
+            incoming().expiresAtEpochMs <= (request.time.toMillis() + 691200000)
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserSubscription(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().keys().hasOnly([
+          'userId', 'email', 'displayName', 'planId', 'planName',
+          'subscriptionStatus', 'webAccessEnabled', 'mobileAccessEnabled',
+          'maxSchedules', 'maxBroadcastTargets', 'expiresAtEpochMs',
+          'lastPaymentGateway', 'lastPaymentRef', 'adminNote',
+          'userGroupId', 'userGroupName', 'broadcastEnabled',
+          'reportsPollsEnabled', 'cloudSyncEnabled',
+          'createdAt', 'updatedAt'
+        ]) &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // Cloud-synced TeleSchedule schedules per subscriber
+      match /cloud_schedules/{scheduleId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(scheduleId) &&
+          (request.auth.uid == userId || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll([
+            'userId', 'localId', 'title', 'message', 'scheduleType',
+            'intervalValue', 'intervalUnit', 'startHour', 'startMinute',
+            'activeDaysCsv', 'parseMode', 'silentNotification', 'autoPin',
+            'deletePreviousMessage', 'enabled', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'localId', 'title', 'message', 'scheduleType',
+            'chatIdOverride', 'intervalValue', 'intervalUnit', 'startHour',
+            'startMinute', 'activeDaysCsv', 'parseMode', 'silentNotification',
+            'autoPin', 'deletePreviousMessage', 'actionButtonsSerialized',
+            'enabled', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudSchedule(incoming());
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(scheduleId) &&
+          (request.auth.uid == userId || isAdmin()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().keys().hasOnly([
+            'userId', 'localId', 'title', 'message', 'scheduleType',
+            'chatIdOverride', 'intervalValue', 'intervalUnit', 'startHour',
+            'startMinute', 'activeDaysCsv', 'parseMode', 'silentNotification',
+            'autoPin', 'deletePreviousMessage', 'actionButtonsSerialized',
+            'enabled', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudSchedule(incoming());
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(scheduleId) && (request.auth.uid == userId || isAdmin());
+      }
+    }
+
+    // Admin-defined User Groups for feature option control
+    match /user_groups/{groupId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isAdmin() &&
+        isValidId(groupId) &&
+        incoming().keys().hasAll([
+          'name', 'description', 'webPanelEnabled', 'mobileAppEnabled',
+          'broadcastEnabled', 'reportsPollsEnabled', 'cloudSyncEnabled',
+          'maxSchedules', 'maxBroadcastTargets', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'name', 'description', 'webPanelEnabled', 'mobileAppEnabled',
+          'broadcastEnabled', 'reportsPollsEnabled', 'cloudSyncEnabled',
+          'maxSchedules', 'maxBroadcastTargets', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserGroup(incoming());
+
+      allow update: if isAdmin() &&
+        isValidId(groupId) &&
+        isValidUserGroup(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().keys().hasOnly([
+          'name', 'description', 'webPanelEnabled', 'mobileAppEnabled',
+          'broadcastEnabled', 'reportsPollsEnabled', 'cloudSyncEnabled',
+          'maxSchedules', 'maxBroadcastTargets', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(groupId);
+    }
+
+    // Subscription plans catalog (active plans readable by signed-in users; Admin manages all)
+    match /subscription_plans/{planId} {
+      allow get: if isSignedIn() && isValidId(planId);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.active == true);
+
+      allow create: if isAdmin() &&
+        isValidId(planId) &&
+        incoming().keys().hasAll([
+          'name', 'tagline', 'priceInr', 'durationDays',
+          'webAccessEnabled', 'mobileAccessEnabled', 'maxSchedules',
+          'maxBroadcastTargets', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'name', 'tagline', 'priceInr', 'durationDays',
+          'webAccessEnabled', 'mobileAccessEnabled', 'maxSchedules',
+          'maxBroadcastTargets', 'featuresCsv', 'active', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidSubscriptionPlan(incoming());
+
+      allow update: if isAdmin() &&
+        isValidId(planId) &&
+        isValidSubscriptionPlan(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().keys().hasOnly([
+          'name', 'tagline', 'priceInr', 'durationDays',
+          'webAccessEnabled', 'mobileAccessEnabled', 'maxSchedules',
+          'maxBroadcastTargets', 'featuresCsv', 'active', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(planId);
+    }
+
+    // Payment orders (Razorpay, PayU, UPI Direct)
+    match /payment_orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(orderId) &&
+        incoming().keys().hasAll([
+          'userId', 'userEmail', 'userName', 'planId', 'planName',
+          'durationDays', 'amountInr', 'gateway', 'status',
+          'gatewayOrderId', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'userEmail', 'userName', 'planId', 'planName',
+          'durationDays', 'amountInr', 'gateway', 'status',
+          'gatewayOrderId', 'gatewayRef', 'paymentUrl', 'payerUpiOrNote',
+          'reviewedByEmail', 'adminRemark', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPaymentOrder(incoming()) &&
+        (
+          isAdmin() ||
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().status in ['PENDING', 'SUBMITTED'] &&
+            !('reviewedByEmail' in incoming()) &&
+            !('adminRemark' in incoming())
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(orderId) &&
+        isValidPaymentOrder(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().keys().hasOnly([
+          'userId', 'userEmail', 'userName', 'planId', 'planName',
+          'durationDays', 'amountInr', 'gateway', 'status',
+          'gatewayOrderId', 'gatewayRef', 'paymentUrl', 'payerUpiOrNote',
+          'reviewedByEmail', 'adminRemark', 'createdAt', 'updatedAt'
+        ]) &&
+        (
+          // Tier 1: Admin can approve, reject, or correct orders
+          isAdmin() ||
+          // Tier 2: Owner can only submit UTR/gateway reference on their own PENDING order (terminal states APPROVED/REJECTED are locked)
+          (
+            existing().userId == request.auth.uid &&
+            existing().status == 'PENDING' &&
+            incoming().status == 'SUBMITTED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'gatewayRef', 'payerUpiOrNote', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Global billing & Indian gateway public display config
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && configId == 'billing';
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+        configId == 'billing' &&
+        incoming().keys().hasAll([
+          'merchantName', 'upiVpa', 'upiEnabled', 'razorpayEnabled',
+          'payuEnabled', 'payuTestMode', 'supportEmail', 'trialDays',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'merchantName', 'upiVpa', 'upiEnabled', 'razorpayEnabled',
+          'payuEnabled', 'payuTestMode', 'supportEmail', 'trialDays',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidBillingConfig(incoming());
+
+      allow update: if isAdmin() &&
+        configId == 'billing' &&
+        isValidBillingConfig(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().keys().hasOnly([
+          'merchantName', 'upiVpa', 'upiEnabled', 'razorpayEnabled',
+          'payuEnabled', 'payuTestMode', 'supportEmail', 'trialDays',
+          'createdAt', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

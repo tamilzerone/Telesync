@@ -1,0 +1,471 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized admin user record controlling TelePulse SaaS subscriptions and gateways.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Verified email address of the admin user."
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "Email or UID of the admin who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["email", "grantedBy", "createdAt"]
+    },
+    "UserSubscription": {
+      "title": "UserSubscription",
+      "description": "Per-user SaaS profile and subscription entitlement synced across Mobile App and PC Web Panel.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address (PII restricted to owner and admin)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in profile and Admin Panel."
+        },
+        "planId": {
+          "type": "string",
+          "description": "Active subscription plan document ID (e.g. free_trial, pro_monthly, business_yearly)."
+        },
+        "planName": {
+          "type": "string",
+          "description": "Human-readable name of the current plan."
+        },
+        "subscriptionStatus": {
+          "type": "string",
+          "enum": ["TRIAL", "ACTIVE", "EXPIRED", "SUSPENDED"],
+          "description": "Current subscription lifecycle status."
+        },
+        "webAccessEnabled": {
+          "type": "boolean",
+          "description": "Whether the user is authorized to use the PC Web Panel."
+        },
+        "mobileAccessEnabled": {
+          "type": "boolean",
+          "description": "Whether the user is authorized to use mobile scheduling features."
+        },
+        "maxSchedules": {
+          "type": "integer",
+          "description": "Maximum number of recurring schedules allowed under the plan."
+        },
+        "maxBroadcastTargets": {
+          "type": "integer",
+          "description": "Maximum recipients per multi-target broadcast."
+        },
+        "expiresAtEpochMs": {
+          "type": "integer",
+          "description": "UTC epoch milliseconds when the current subscription expires."
+        },
+        "lastPaymentGateway": {
+          "type": "string",
+          "description": "Most recent payment gateway used (RAZORPAY, PAYU, UPI_DIRECT, ADMIN_GRANT)."
+        },
+        "lastPaymentRef": {
+          "type": "string",
+          "description": "Most recent verified payment reference or UTR."
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional note recorded by an admin."
+        },
+        "userGroupId": {
+          "type": "string",
+          "description": "Assigned User Group document ID controlling client feature options."
+        },
+        "userGroupName": {
+          "type": "string",
+          "description": "Human-readable name of the assigned User Group."
+        },
+        "broadcastEnabled": {
+          "type": "boolean",
+          "description": "Feature option controlled by User Group: allows Multi-Group & Multi-User Broadcasts."
+        },
+        "reportsPollsEnabled": {
+          "type": "boolean",
+          "description": "Feature option controlled by User Group: allows Report Collector, Nudges, Polls & Acks."
+        },
+        "cloudSyncEnabled": {
+          "type": "boolean",
+          "description": "Feature option controlled by User Group: allows Cloud TeleSchedule synchronization."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "planId",
+        "planName",
+        "subscriptionStatus",
+        "webAccessEnabled",
+        "mobileAccessEnabled",
+        "maxSchedules",
+        "maxBroadcastTargets",
+        "expiresAtEpochMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "Admin-managed Indian INR subscription plan definition.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Display name of the plan."
+        },
+        "tagline": {
+          "type": "string",
+          "description": "Short marketing subtitle."
+        },
+        "priceInr": {
+          "type": "integer",
+          "description": "Plan price in Indian Rupees (INR)."
+        },
+        "durationDays": {
+          "type": "integer",
+          "description": "Validity period in days."
+        },
+        "webAccessEnabled": {
+          "type": "boolean",
+          "description": "Grants access to the PC Web Panel."
+        },
+        "mobileAccessEnabled": {
+          "type": "boolean",
+          "description": "Grants access to the Android Mobile App."
+        },
+        "maxSchedules": {
+          "type": "integer",
+          "description": "Maximum active recurring schedules."
+        },
+        "maxBroadcastTargets": {
+          "type": "integer",
+          "description": "Maximum recipients per broadcast."
+        },
+        "featuresCsv": {
+          "type": "string",
+          "description": "Pipe-separated feature highlights."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the plan is visible for subscriber checkout."
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Display sort ordering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "name",
+        "tagline",
+        "priceInr",
+        "durationDays",
+        "webAccessEnabled",
+        "mobileAccessEnabled",
+        "maxSchedules",
+        "maxBroadcastTargets",
+        "active",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentOrder": {
+      "title": "PaymentOrder",
+      "description": "Indian payment gateway checkout record (Razorpay, PayU, or Zero-Fee UPI) awaiting or completing verification.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the paying subscriber."
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Email address of the paying subscriber."
+        },
+        "userName": {
+          "type": "string",
+          "description": "Display name of the paying subscriber."
+        },
+        "planId": {
+          "type": "string",
+          "description": "Target subscription plan ID."
+        },
+        "planName": {
+          "type": "string",
+          "description": "Target subscription plan name."
+        },
+        "durationDays": {
+          "type": "integer",
+          "description": "Number of subscription days purchased."
+        },
+        "amountInr": {
+          "type": "integer",
+          "description": "Amount in INR."
+        },
+        "gateway": {
+          "type": "string",
+          "enum": ["RAZORPAY", "PAYU", "UPI_DIRECT"],
+          "description": "Indian payment gateway used."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "SUBMITTED", "APPROVED", "REJECTED"],
+          "description": "Verification status of the payment order."
+        },
+        "gatewayOrderId": {
+          "type": "string",
+          "description": "External Razorpay Payment Link ID, PayU Txn ID, or UPI order ref."
+        },
+        "gatewayRef": {
+          "type": "string",
+          "description": "Payment ID or 12-digit UPI UTR submitted by user."
+        },
+        "paymentUrl": {
+          "type": "string",
+          "description": "Hosted checkout URL or UPI deep link."
+        },
+        "payerUpiOrNote": {
+          "type": "string",
+          "description": "Optional payer UPI ID or note."
+        },
+        "reviewedByEmail": {
+          "type": "string",
+          "description": "Admin email who approved or rejected the payment."
+        },
+        "adminRemark": {
+          "type": "string",
+          "description": "Admin verification remark or rejection reason."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "userName",
+        "planId",
+        "planName",
+        "durationDays",
+        "amountInr",
+        "gateway",
+        "status",
+        "gatewayOrderId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BillingConfig": {
+      "title": "BillingConfig",
+      "description": "Public Indian payment gateway display settings managed by Admin (no private API secrets).",
+      "type": "object",
+      "properties": {
+        "merchantName": {
+          "type": "string",
+          "description": "Merchant name shown on checkout and UPI."
+        },
+        "upiVpa": {
+          "type": "string",
+          "description": "Merchant UPI ID for 0% fee direct UPI payments."
+        },
+        "upiEnabled": {
+          "type": "boolean",
+          "description": "Enable Zero-Fee Direct UPI checkout."
+        },
+        "razorpayEnabled": {
+          "type": "boolean",
+          "description": "Enable Razorpay INR Payment Links checkout."
+        },
+        "payuEnabled": {
+          "type": "boolean",
+          "description": "Enable PayU India hosted checkout."
+        },
+        "payuTestMode": {
+          "type": "boolean",
+          "description": "Route PayU checkout to PayU sandbox when true."
+        },
+        "supportEmail": {
+          "type": "string",
+          "description": "Support email displayed on billing screen."
+        },
+        "trialDays": {
+          "type": "integer",
+          "description": "Default free trial duration in days."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "merchantName",
+        "upiVpa",
+        "upiEnabled",
+        "razorpayEnabled",
+        "payuEnabled",
+        "payuTestMode",
+        "supportEmail",
+        "trialDays",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserGroup": {
+      "title": "UserGroup",
+      "description": "Admin-defined client group controlling feature options across Mobile App and PC Web Panel.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "webPanelEnabled": { "type": "boolean" },
+        "mobileAppEnabled": { "type": "boolean" },
+        "broadcastEnabled": { "type": "boolean" },
+        "reportsPollsEnabled": { "type": "boolean" },
+        "cloudSyncEnabled": { "type": "boolean" },
+        "maxSchedules": { "type": "integer" },
+        "maxBroadcastTargets": { "type": "integer" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "description",
+        "webPanelEnabled",
+        "mobileAppEnabled",
+        "broadcastEnabled",
+        "reportsPollsEnabled",
+        "cloudSyncEnabled",
+        "maxSchedules",
+        "maxBroadcastTargets",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudSchedule": {
+      "title": "CloudSchedule",
+      "description": "Cloud-synced TeleSchedule reminder stored per user in Firestore for cross-device and web panel continuity.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "localId": { "type": "integer" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "scheduleType": { "type": "string" },
+        "chatIdOverride": { "type": "string" },
+        "intervalValue": { "type": "integer" },
+        "intervalUnit": { "type": "string" },
+        "startHour": { "type": "integer" },
+        "startMinute": { "type": "integer" },
+        "activeDaysCsv": { "type": "string" },
+        "parseMode": { "type": "string" },
+        "silentNotification": { "type": "boolean" },
+        "autoPin": { "type": "boolean" },
+        "deletePreviousMessage": { "type": "boolean" },
+        "actionButtonsSerialized": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "localId",
+        "title",
+        "message",
+        "scheduleType",
+        "intervalValue",
+        "intervalUnit",
+        "startHour",
+        "startMinute",
+        "activeDaysCsv",
+        "parseMode",
+        "silentNotification",
+        "autoPin",
+        "deletePreviousMessage",
+        "enabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role directory. Bootstrapped with tamilmaran@gmail.com."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSubscription" },
+      "description": "Subscriber profile, User Group assignment, and subscription entitlement synced across mobile and web."
+    },
+    "/users/{userId}/cloud_schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/CloudSchedule" },
+      "description": "Per-client TeleSchedule cloud schedules synchronized across mobile app and web panel."
+    },
+    "/user_groups/{groupId}": {
+      "schema": { "$ref": "#/entities/UserGroup" },
+      "description": "Admin-managed User Groups controlling feature options and quotas."
+    },
+    "/subscription_plans/{planId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPlan" },
+      "description": "Admin-managed INR subscription plans."
+    },
+    "/payment_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PaymentOrder" },
+      "description": "Payment orders across Direct UPI, PayU, and Razorpay."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/BillingConfig" },
+      "description": "Global billing and payment gateway display configuration (doc ID: billing)."
+    }
+  }
+}

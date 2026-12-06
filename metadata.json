@@ -1,0 +1,6 @@
+{
+  "name": "TelePulse",
+  "description": "Schedule recurring Telegram group reminders for office standups, reports, and team routines using the official Telegram Bot API and WorkManager.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "teleschedule-cloud",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TeleSchedule Public Cloud Web Panel, Separate Admin Portal, Indian Payment Webhooks & 24/7 Cloud Scheduler",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "firebase-admin": "^13.2.0"
+  }
+}
