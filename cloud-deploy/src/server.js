@@ -4,12 +4,22 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import admin from "firebase-admin";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import QRCode from "qrcode";
 import {
+  detectTelegramChats,
+  executeScheduleDelivery,
+  expandTemplatePlaceholders,
+  invalidateSchedulerCache,
   isSubscriptionActive,
   isValidBotToken,
   isValidChatId,
+  isValidIsoDate,
+  logCloudDelivery,
   runDueCloudSchedules,
-  sendTelegramMessage
+  sendTelegramMessage,
+  sendTelegramPoll,
+  syncTelegramUpdates,
+  verifyTelegramBot
 } from "./telegramScheduler.js";
 import {
   activateSubscriptionForOrder,
@@ -34,6 +44,9 @@ const BOOTSTRAPPED_ADMIN_EMAIL = (
 const SCHEDULE_TIMEZONE = process.env.SCHEDULE_TIMEZONE || "Asia/Kolkata";
 const ALLOWED_ORIGIN = (process.env.ALLOWED_ORIGIN || "").trim();
 
+const RASTER_DATA_URL_REGEX = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_QR_DATA_URL_LENGTH = 450_000;
+
 const firebaseApp = admin.apps.length
   ? admin.app()
   : admin.initializeApp({ projectId: PROJECT_ID });
@@ -43,10 +56,11 @@ const db = getFirestore(firebaseApp, DATABASE_ID);
 const app = express();
 app.set("trust proxy", 1);
 
-// Security headers
+// Security headers (COOP same-origin-allow-popups is required for Firebase Google Sign-In popups)
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   if (ALLOWED_ORIGIN && req.headers.origin === ALLOWED_ORIGIN) {
     res.setHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
     res.setHeader("Vary", "Origin");
@@ -57,10 +71,10 @@ app.use((req, res, next) => {
   next();
 });
 
-// Capture raw body for Razorpay HMAC webhook verification
+// Capture raw body for Razorpay HMAC webhook verification; 1mb allows compressed raster QR image uploads
 app.use(
   express.json({
-    limit: "512kb",
+    limit: "1mb",
     verify: (req, _res, buf) => {
       req.rawBody = buf;
     }
@@ -108,6 +122,36 @@ function isSafeDocId(val) {
   return typeof val === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(val);
 }
 
+function isValidRasterQrDataUrl(val) {
+  if (!val) return true;
+  return (
+    typeof val === "string" &&
+    val.length <= MAX_QR_DATA_URL_LENGTH &&
+    RASTER_DATA_URL_REGEX.test(val)
+  );
+}
+
+async function generateUpiQrPngDataUrl(upiUri) {
+  if (!upiUri) return "";
+  try {
+    return await QRCode.toDataURL(upiUri, {
+      width: 280,
+      margin: 2,
+      errorCorrectionLevel: "M",
+      color: { dark: "#0f172a", light: "#ffffff" }
+    });
+  } catch {
+    return "";
+  }
+}
+
+function buildStaticMerchantUpiUri(upiVpa, merchantName) {
+  const pa = String(upiVpa || "").trim();
+  if (!pa) return "";
+  const pn = encodeURIComponent(String(merchantName || "ZERONE Tech").trim().slice(0, 60));
+  return `upi://pay?pa=${encodeURIComponent(pa)}&pn=${pn}&cu=INR`;
+}
+
 async function ensureUserDoc(decoded) {
   const ref = db.collection("users").doc(decoded.uid);
   const snap = await ref.get();
@@ -146,77 +190,148 @@ async function ensureUserDoc(decoded) {
   return { id: decoded.uid, ...newSub };
 }
 
+async function getUserBotConfig(uid) {
+  const snap = await db
+    .collection("users")
+    .doc(uid)
+    .collection("private_cloud_config")
+    .doc("telegram")
+    .get();
+  const data = snap.exists ? snap.data() || {} : {};
+  return {
+    botToken: String(data.botToken || "").trim(),
+    defaultChatId: String(data.defaultChatId || "").trim()
+  };
+}
+
 function getBaseUrl(req) {
   const configured = (process.env.PUBLIC_BASE_URL || "").trim().replace(/\/$/, "");
   if (configured) return configured;
   return `${req.protocol}://${req.get("host")}`;
 }
 
+function csvEscape(v) {
+  const s = String(v ?? "").replace(/"/g, '""');
+  return `"${s}"`;
+}
+
 // Health check
 app.get("/health", (_req, res) => {
-  res.json({ ok: true, service: "teleschedule-cloud", timezone: SCHEDULE_TIMEZONE });
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  res.json({
+    ok: true,
+    service: "teleschedule-cloud",
+    version: "2.1-all-app-options",
+    timezone: SCHEDULE_TIMEZONE
+  });
 });
 
 // Public Firebase Web App config (public client identifiers only — never private keys)
 app.get("/config.js", (_req, res) => {
   const publicConfig = {
-    apiKey: process.env.FIREBASE_WEB_API_KEY || "",
-    authDomain: process.env.FIREBASE_WEB_AUTH_DOMAIN || `${PROJECT_ID}.firebaseapp.com`,
-    projectId: PROJECT_ID,
-    appId: process.env.FIREBASE_WEB_APP_ID || ""
+    apiKey: (process.env.FIREBASE_WEB_API_KEY || "").trim(),
+    authDomain: (process.env.FIREBASE_WEB_AUTH_DOMAIN || `${PROJECT_ID}.firebaseapp.com`).trim(),
+    projectId: PROJECT_ID.trim(),
+    appId: (process.env.FIREBASE_WEB_APP_ID || "").trim()
   };
+  res.setHeader("Cache-Control", "no-store, max-age=0");
   res.type("application/javascript").send(
     `window.TELESCHEDULE_FIREBASE_CONFIG = ${JSON.stringify(publicConfig)};`
   );
 });
 
-// ================= CLIENT API =================
+// ================= CLIENT API (FULL APP PARITY + REALTIME SYNC) =================
 
 app.get("/api/me", requireAuth, async (req, res) => {
   try {
+    const uid = req.user.uid;
     const subscription = await ensureUserDoc(req.user);
-    const [plansSnap, billingSnap, ordersSnap, schedSnap, tgCfgSnap] = await Promise.all([
+    const userRef = db.collection("users").doc(uid);
+
+    const [
+      plansSnap,
+      billingSnap,
+      ordersSnap,
+      schedSnap,
+      tgCfgSnap,
+      groupsSnap,
+      templatesSnap,
+      holidaysSnap,
+      teamSnap,
+      logsSnap,
+      reportsSnap,
+      pollsSnap,
+      acksSnap
+    ] = await Promise.all([
       db.collection("subscription_plans").orderBy("sortOrder").get(),
       db.collection("app_config").doc("billing").get(),
-      db
-        .collection("payment_orders")
-        .where("userId", "==", req.user.uid)
-        .limit(20)
-        .get(),
-      db
-        .collection("users")
-        .doc(req.user.uid)
-        .collection("cloud_schedules")
-        .orderBy("updatedAt", "desc")
-        .get(),
-      db
-        .collection("users")
-        .doc(req.user.uid)
-        .collection("private_cloud_config")
-        .doc("telegram")
-        .get()
+      db.collection("payment_orders").where("userId", "==", uid).limit(25).get(),
+      userRef.collection("cloud_schedules").orderBy("updatedAt", "desc").get(),
+      userRef.collection("private_cloud_config").doc("telegram").get(),
+      userRef.collection("cloud_groups").get(),
+      userRef.collection("cloud_templates").get(),
+      userRef.collection("cloud_holidays").get(),
+      userRef.collection("cloud_team_members").get(),
+      userRef.collection("cloud_logs").orderBy("timestampMs", "desc").limit(120).get(),
+      userRef.collection("cloud_reports").orderBy("receivedAt", "desc").limit(120).get(),
+      userRef.collection("cloud_polls").orderBy("updatedAt", "desc").limit(50).get(),
+      userRef.collection("cloud_acks").orderBy("timestampMs", "desc").limit(120).get()
     ]);
 
-    const tgData = tgCfgSnap.exists ? tgCfgSnap.data() : {};
+    const tgData = tgCfgSnap.exists ? tgCfgSnap.data() || {} : {};
+    const billing = billingSnap.exists
+      ? billingSnap.data()
+      : { merchantName: "ZERONE Tech", upiVpa: "", upiQrImageDataUrl: "", upiEnabled: true, payuEnabled: true, razorpayEnabled: false };
+
+    const merchantUpiUri = buildStaticMerchantUpiUri(billing.upiVpa, billing.merchantName);
+    const merchantUpiQrDataUrl = merchantUpiUri ? await generateUpiQrPngDataUrl(merchantUpiUri) : "";
+
     res.json({
+      uid,
+      email: req.user.email || "",
       isAdmin: req.isAdmin,
+      timezone: SCHEDULE_TIMEZONE,
       subscription,
       plans: plansSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.active !== false),
-      billing: billingSnap.exists ? billingSnap.data() : { merchantName: "ZERONE Tech", upiEnabled: true, payuEnabled: true, razorpayEnabled: false },
-      orders: ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      billing: {
+        ...billing,
+        merchantUpiUri,
+        merchantUpiQrDataUrl
+      },
+      orders: ordersSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.createdAt?._seconds || 0) - (a.createdAt?._seconds || 0)),
       schedules: schedSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      groups: groupsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      templates: templatesSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      holidays: holidaysSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => String(a.dateIso || "").localeCompare(String(b.dateIso || ""))),
+      teamMembers: teamSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      logs: logsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      collectedReports: reportsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      pollRecords: pollsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      ackRecords: acksSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
       telegramConfigured: Boolean(tgData?.botToken),
-      defaultChatId: tgData?.defaultChatId || ""
+      defaultChatId: tgData?.defaultChatId || "",
+      botUsername: tgData?.botUsername || "",
+      botDisplayName: tgData?.botDisplayName || "",
+      isSchedulerPaused: Boolean(tgData?.isSchedulerPaused)
     });
   } catch (err) {
     res.status(500).json({ error: err.message || "Failed to load account." });
   }
 });
 
+// ---- Cloud Telegram Bot Setup ----
+
 app.post("/api/me/telegram-config", requireAuth, async (req, res) => {
   try {
-    const botToken = String(req.body?.botToken || "").trim();
+    const incomingToken = String(req.body?.botToken || "").trim();
     const defaultChatId = String(req.body?.defaultChatId || "").trim();
+    const existing = await getUserBotConfig(req.user.uid);
+    const botToken = incomingToken || existing.botToken;
+
     if (!isValidBotToken(botToken)) {
       return res.status(400).json({ error: "Enter a valid Telegram Bot Token from @BotFather." });
     }
@@ -236,11 +351,286 @@ app.post("/api/me/telegram-config", requireAuth, async (req, res) => {
         },
         { merge: true }
       );
-    res.json({ ok: true, message: "Cloud Telegram Bot settings saved securely." });
+    invalidateSchedulerCache(req.user.uid);
+    res.json({ ok: true, message: "Cloud Telegram Bot settings saved & synced with Android app." });
   } catch (err) {
     res.status(500).json({ error: err.message || "Failed to save Telegram settings." });
   }
 });
+
+app.post("/api/bot/test", requireAuth, async (req, res) => {
+  try {
+    const cfg = await getUserBotConfig(req.user.uid);
+    const botToken = String(req.body?.botToken || "").trim() || cfg.botToken;
+    const chatId = String(req.body?.chatId || "").trim() || cfg.defaultChatId;
+    if (!isValidBotToken(botToken)) {
+      return res.status(400).json({ error: "Save or enter a valid Telegram Bot Token first." });
+    }
+    const bot = await verifyTelegramBot(botToken);
+    let sentTest = false;
+    if (chatId && isValidChatId(chatId)) {
+      await sendTelegramMessage({
+        botToken,
+        chatId,
+        text: `✅ TeleSchedule Cloud connected!\nBot: @${bot.username || bot.firstName}\nAccount: ${req.user.email || req.user.uid}`
+      });
+      await logCloudDelivery(db, req.user.uid, {
+        scheduleTitle: "Bot Connection Test",
+        chatId,
+        messagePreview: `Verified @${bot.username || bot.firstName}`,
+        status: "SENT",
+        detail: "Test message sent from Web Panel"
+      });
+      sentTest = true;
+    }
+    res.json({ ok: true, bot, sentTest });
+  } catch (err) {
+    res.status(400).json({ error: err.message || "Bot verification failed." });
+  }
+});
+
+app.post("/api/bot/verify", requireAuth, async (req, res) => {
+  try {
+    const cfg = await getUserBotConfig(req.user.uid);
+    const botToken = String(req.body?.botToken || "").trim() || cfg.botToken;
+    if (!isValidBotToken(botToken)) {
+      return res.status(400).json({ error: "Save or enter a valid Telegram Bot Token first." });
+    }
+    const bot = await verifyTelegramBot(botToken);
+    await db
+      .collection("users")
+      .doc(req.user.uid)
+      .collection("private_cloud_config")
+      .doc("telegram")
+      .set(
+        {
+          botToken,
+          botUsername: bot.username || "",
+          botDisplayName: bot.firstName || "Telegram Bot",
+          updatedAt: FieldValue.serverTimestamp()
+        },
+        { merge: true }
+      );
+    invalidateSchedulerCache(req.user.uid);
+    res.json({ ok: true, bot });
+  } catch (err) {
+    res.status(400).json({ error: err.message || "Bot verification failed." });
+  }
+});
+
+app.delete("/api/bot/config", requireAuth, async (req, res) => {
+  try {
+    await db
+      .collection("users")
+      .doc(req.user.uid)
+      .collection("private_cloud_config")
+      .doc("telegram")
+      .set(
+        {
+          botToken: "",
+          defaultChatId: "",
+          botUsername: "",
+          botDisplayName: "",
+          updatedAt: FieldValue.serverTimestamp()
+        },
+        { merge: true }
+      );
+    invalidateSchedulerCache(req.user.uid);
+    res.json({ ok: true, message: "Stored cloud bot credentials cleared." });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to clear credentials." });
+  }
+});
+
+app.post("/api/scheduler/pause", requireAuth, async (req, res) => {
+  try {
+    const paused = Boolean(req.body?.paused);
+    await db
+      .collection("users")
+      .doc(req.user.uid)
+      .collection("private_cloud_config")
+      .doc("telegram")
+      .set(
+        {
+          isSchedulerPaused: paused,
+          updatedAt: FieldValue.serverTimestamp()
+        },
+        { merge: true }
+      );
+    invalidateSchedulerCache(req.user.uid);
+    res.json({ ok: true, isSchedulerPaused: paused });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to update scheduler pause state." });
+  }
+});
+
+app.post("/api/bot/detect-chats", requireAuth, async (req, res) => {
+  try {
+    const cfg = await getUserBotConfig(req.user.uid);
+    const botToken = String(req.body?.botToken || "").trim() || cfg.botToken;
+    if (!isValidBotToken(botToken)) {
+      return res.status(400).json({ error: "Save or enter a valid Telegram Bot Token first." });
+    }
+    const chats = await detectTelegramChats(botToken);
+    res.json({ ok: true, chats });
+  } catch (err) {
+    res.status(400).json({ error: err.message || "Failed to detect recent Telegram chats." });
+  }
+});
+
+// ---- JSON Backup & Restore (Never includes Bot Token) ----
+
+app.get("/api/backup/export", requireAuth, async (req, res) => {
+  try {
+    const userRef = db.collection("users").doc(req.user.uid);
+    const [schedSnap, grpSnap, tplSnap, holSnap, teamSnap] = await Promise.all([
+      userRef.collection("cloud_schedules").get(),
+      userRef.collection("cloud_groups").get(),
+      userRef.collection("cloud_templates").get(),
+      userRef.collection("cloud_holidays").get(),
+      userRef.collection("cloud_team_members").get()
+    ]);
+    const payload = {
+      app: "TeleSchedule Cloud",
+      schemaVersion: 2,
+      exportedAtIso: new Date().toISOString(),
+      note: "Bot token is intentionally excluded for security.",
+      schedules: schedSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      groups: grpSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      templates: tplSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      holidays: holSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      teamMembers: teamSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+    };
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="teleschedule_backup.json"');
+    res.send(JSON.stringify(payload, null, 2));
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Backup export failed." });
+  }
+});
+
+app.post("/api/backup/import", requireAuth, async (req, res) => {
+  try {
+    const data = req.body || {};
+    const uid = req.user.uid;
+    const userRef = db.collection("users").doc(uid);
+    let counts = { schedules: 0, groups: 0, templates: 0, holidays: 0, teamMembers: 0 };
+
+    if (Array.isArray(data.groups)) {
+      for (const g of data.groups.slice(0, 100)) {
+        const name = String(g?.name || "").trim().slice(0, 100);
+        const chatId = String(g?.chatId || "").trim();
+        if (!name || !isValidChatId(chatId)) continue;
+        const id = isSafeDocId(g?.id) ? g.id : `grp_${Date.now()}_${counts.groups}`;
+        await userRef.collection("cloud_groups").doc(id).set({
+          userId: uid,
+          name,
+          chatId,
+          targetType: String(g?.targetType || "GROUP").toUpperCase() === "INDIVIDUAL" ? "INDIVIDUAL" : "GROUP",
+          topicId: Math.max(0, Number(g?.topicId || 0)),
+          topicName: String(g?.topicName || "").slice(0, 80),
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+        counts.groups++;
+      }
+    }
+    if (Array.isArray(data.templates)) {
+      for (const t of data.templates.slice(0, 100)) {
+        const name = String(t?.name || "").trim().slice(0, 100);
+        const body = String(t?.body || "").trim().slice(0, 4096);
+        if (!name || !body) continue;
+        const id = isSafeDocId(t?.id) ? t.id : `tpl_${Date.now()}_${counts.templates}`;
+        await userRef.collection("cloud_templates").doc(id).set({
+          userId: uid,
+          name,
+          category: String(t?.category || "General").slice(0, 48),
+          body,
+          parseMode: String(t?.parseMode || "NONE"),
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+        counts.templates++;
+      }
+    }
+    if (Array.isArray(data.holidays)) {
+      for (const h of data.holidays.slice(0, 100)) {
+        const dateIso = String(h?.dateIso || "").trim();
+        const label = String(h?.label || "").trim().slice(0, 100);
+        if (!isValidIsoDate(dateIso) || !label) continue;
+        await userRef.collection("cloud_holidays").doc(`hol_${dateIso.replace(/-/g, "_")}`).set({
+          userId: uid,
+          dateIso,
+          label,
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+        counts.holidays++;
+      }
+    }
+    if (Array.isArray(data.teamMembers)) {
+      for (const m of data.teamMembers.slice(0, 100)) {
+        const name = String(m?.name || "").trim().slice(0, 100);
+        const telegramUserId = String(m?.telegramUserId || "").trim().slice(0, 64);
+        if (!name || !telegramUserId) continue;
+        const id = isSafeDocId(m?.id) ? m.id : `mem_${Date.now()}_${counts.teamMembers}`;
+        await userRef.collection("cloud_team_members").doc(id).set({
+          userId: uid,
+          name,
+          telegramUserId,
+          username: String(m?.username || "").replace(/^@/, "").slice(0, 64),
+          department: String(m?.department || "").slice(0, 64),
+          isActive: m?.isActive !== false,
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+        counts.teamMembers++;
+      }
+    }
+    if (Array.isArray(data.schedules)) {
+      for (const s of data.schedules.slice(0, 100)) {
+        const title = String(s?.title || "").trim().slice(0, 140);
+        const message = String(s?.message || "").trim().slice(0, 3800);
+        if (!title || !message) continue;
+        const localId = Number(s?.localId || Math.floor(Date.now() / 1000) + counts.schedules);
+        const id = isSafeDocId(s?.id) ? s.id : `sch_${localId}`;
+        await userRef.collection("cloud_schedules").doc(id).set({
+          userId: uid,
+          localId,
+          title,
+          message,
+          scheduleType: String(s?.scheduleType || "REMINDER").toUpperCase(),
+          label: String(s?.label || "").slice(0, 48),
+          scheduleDateIso: isValidIsoDate(s?.scheduleDateIso) ? s.scheduleDateIso : "",
+          chatIdOverride: isValidChatId(s?.chatIdOverride) ? s.chatIdOverride : "",
+          messageThreadId: Number(s?.messageThreadId || 0) || null,
+          intervalValue: Math.max(1, Number(s?.intervalValue || 1)),
+          intervalUnit: String(s?.intervalUnit || "DAYS").toUpperCase(),
+          startHour: Math.min(23, Math.max(0, Number(s?.startHour ?? 9))),
+          startMinute: Math.min(59, Math.max(0, Number(s?.startMinute ?? 0))),
+          activeDaysCsv: String(s?.activeDaysCsv || "1,2,3,4,5"),
+          parseMode: String(s?.parseMode || "NONE"),
+          silentNotification: Boolean(s?.silentNotification),
+          autoPin: Boolean(s?.autoPin),
+          deletePreviousMessage: Boolean(s?.deletePreviousMessage),
+          actionButtonsSerialized: String(s?.actionButtonsSerialized || "").slice(0, 500),
+          pollOptionsSerialized: String(s?.pollOptionsSerialized || "").slice(0, 1000),
+          pollIsAnonymous: s?.pollIsAnonymous !== false,
+          pollAllowsMultipleAnswers: Boolean(s?.pollAllowsMultipleAnswers),
+          autoNudgeEnabled: Boolean(s?.autoNudgeEnabled),
+          nudgeDelayMinutes: Math.max(15, Number(s?.nudgeDelayMinutes || 60)),
+          nudgeMessage: String(s?.nudgeMessage || "").slice(0, 500),
+          managerSummaryChatId: String(s?.managerSummaryChatId || "").slice(0, 64),
+          enabled: s?.enabled !== false,
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+        counts.schedules++;
+      }
+    }
+    invalidateSchedulerCache(uid);
+    res.json({ ok: true, imported: counts });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Backup import failed." });
+  }
+});
+
+// ---- Cloud Schedules (Unified doc ID `sch_<localId>` for exact Android Sync) ----
 
 app.post("/api/schedules", requireAuth, async (req, res) => {
   try {
@@ -259,17 +649,26 @@ app.post("/api/schedules", requireAuth, async (req, res) => {
 
     const title = String(req.body?.title || "").trim();
     const message = String(req.body?.message || "").trim();
+    const scheduleType = String(req.body?.scheduleType || "REMINDER").toUpperCase();
+    const label = String(req.body?.label || "").trim().slice(0, 48);
+    const scheduleDateIso = String(req.body?.scheduleDateIso || "").trim();
     const chatIdOverride = String(req.body?.chatIdOverride || "").trim();
     const startHour = Number(req.body?.startHour ?? 9);
     const startMinute = Number(req.body?.startMinute ?? 0);
     const intervalValue = Math.max(1, Number(req.body?.intervalValue ?? 1));
     const intervalUnit = String(req.body?.intervalUnit || "DAYS").toUpperCase();
     const activeDaysCsv = String(req.body?.activeDaysCsv || "1,2,3,4,5").trim();
+    const parseModeRaw = String(req.body?.parseMode || "NONE").trim();
+    const parseMode = ["NONE", "HTML", "MARKDOWN_V2", "Markdown", "MarkdownV2"].includes(parseModeRaw)
+      ? parseModeRaw
+      : "NONE";
+    const pollOptionsSerialized = String(req.body?.pollOptionsSerialized || "").trim().slice(0, 1000);
     const enabled = req.body?.enabled !== false;
 
     if (!title || title.length > 140) return res.status(400).json({ error: "Title is required (max 140 chars)." });
     if (!message || message.length > 3800) return res.status(400).json({ error: "Message is required (max 3800 chars)." });
     if (chatIdOverride && !isValidChatId(chatIdOverride)) return res.status(400).json({ error: "Invalid Chat ID." });
+    if (scheduleDateIso && !isValidIsoDate(scheduleDateIso)) return res.status(400).json({ error: "Invalid Calendar Date (use YYYY-MM-DD)." });
     if (!Number.isInteger(startHour) || startHour < 0 || startHour > 23) return res.status(400).json({ error: "Hour must be 0–23." });
     if (!Number.isInteger(startMinute) || startMinute < 0 || startMinute > 59) return res.status(400).json({ error: "Minute must be 0–59." });
     if (!["MINUTES", "HOURS", "DAYS", "WEEKS"].includes(intervalUnit)) return res.status(400).json({ error: "Invalid interval unit." });
@@ -286,8 +685,26 @@ app.post("/api/schedules", requireAuth, async (req, res) => {
       }
     }
 
-    const localId = Number(req.body?.localId || Date.now());
-    const docId = existingId || `sched_${localId}`;
+    const messageThreadIdRaw = Number(req.body?.messageThreadId || 0);
+    const messageThreadId = Number.isInteger(messageThreadIdRaw) && messageThreadIdRaw > 0 ? messageThreadIdRaw : null;
+    const managerSummaryChatId = String(req.body?.managerSummaryChatId || "").trim();
+    if (managerSummaryChatId && !isValidChatId(managerSummaryChatId)) {
+      return res.status(400).json({ error: "Invalid Manager Summary Chat ID." });
+    }
+    const extraChatTargets = Array.isArray(req.body?.extraChatTargets)
+      ? req.body.extraChatTargets
+          .map((t) => ({
+            chatId: String(t?.chatId || "").trim(),
+            topicId: Math.max(0, Number(t?.topicId || 0)) || null,
+            name: String(t?.name || "").slice(0, 80)
+          }))
+          .filter((t) => isValidChatId(t.chatId))
+          .slice(0, 25)
+      : [];
+
+    const localId = Number(req.body?.localId || Math.floor(Date.now() / 1000));
+    // Unified `sch_<localId>` ID format matches Android app's SubscriptionRepository.upsertCloudSchedule
+    const docId = existingId || `sch_${localId}`;
     const docRef = col.doc(docId);
     const prev = await docRef.get();
 
@@ -297,27 +714,116 @@ app.post("/api/schedules", requireAuth, async (req, res) => {
         localId,
         title,
         message,
-        scheduleType: String(req.body?.scheduleType || "REMINDER"),
+        scheduleType,
+        label,
+        scheduleDateIso,
         chatIdOverride,
+        messageThreadId,
+        extraChatTargets,
         intervalValue,
         intervalUnit,
         startHour,
         startMinute,
         activeDaysCsv,
-        parseMode: String(req.body?.parseMode || "NONE"),
+        parseMode,
         silentNotification: Boolean(req.body?.silentNotification),
         autoPin: Boolean(req.body?.autoPin),
         deletePreviousMessage: Boolean(req.body?.deletePreviousMessage),
-        actionButtonsSerialized: String(req.body?.actionButtonsSerialized || ""),
+        skipNextRun: Boolean(req.body?.skipNextRun),
+        autoNudgeEnabled: Boolean(req.body?.autoNudgeEnabled),
+        nudgeDelayMinutes: Math.max(15, Number(req.body?.nudgeDelayMinutes || 60)),
+        nudgeMessage: String(req.body?.nudgeMessage || "").slice(0, 500),
+        managerSummaryChatId,
+        actionButtonsSerialized: String(req.body?.actionButtonsSerialized || "").slice(0, 500),
+        pollOptionsSerialized,
+        pollIsAnonymous: req.body?.pollIsAnonymous !== false,
+        pollAllowsMultipleAnswers: Boolean(req.body?.pollAllowsMultipleAnswers),
         enabled,
         createdAt: prev.exists ? prev.data().createdAt : FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp()
       },
       { merge: true }
     );
+    invalidateSchedulerCache(req.user.uid);
     res.json({ ok: true, id: docId });
   } catch (err) {
     res.status(500).json({ error: err.message || "Failed to save schedule." });
+  }
+});
+
+app.post("/api/schedules/:id/skip-next", requireAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!isSafeDocId(id)) return res.status(400).json({ error: "Invalid schedule ID." });
+    const ref = db.collection("users").doc(req.user.uid).collection("cloud_schedules").doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Schedule not found." });
+    const nextSkip = !Boolean(snap.data().skipNextRun);
+    await ref.update({ skipNextRun: nextSkip, updatedAt: FieldValue.serverTimestamp() });
+    invalidateSchedulerCache(req.user.uid);
+    res.json({ ok: true, skipNextRun: nextSkip });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to toggle skip next run." });
+  }
+});
+
+app.post("/api/schedules/:id/toggle", requireAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!isSafeDocId(id)) return res.status(400).json({ error: "Invalid schedule ID." });
+    const ref = db.collection("users").doc(req.user.uid).collection("cloud_schedules").doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Schedule not found." });
+    const nextEnabled =
+      typeof req.body?.enabled === "boolean" ? req.body.enabled : !Boolean(snap.data().enabled);
+    await ref.update({
+      enabled: nextEnabled,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    invalidateSchedulerCache(req.user.uid);
+    res.json({ ok: true, enabled: nextEnabled });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to toggle schedule." });
+  }
+});
+
+app.post("/api/schedules/:id/send-now", requireAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!isSafeDocId(id)) return res.status(400).json({ error: "Invalid schedule ID." });
+    const ref = db.collection("users").doc(req.user.uid).collection("cloud_schedules").doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Schedule not found." });
+    const sched = snap.data();
+    const cfg = await getUserBotConfig(req.user.uid);
+    if (!isValidBotToken(cfg.botToken)) {
+      return res.status(400).json({ error: "Save your Cloud Telegram Bot Token first." });
+    }
+    const targetChatId = String(sched.chatIdOverride || cfg.defaultChatId || "").trim();
+    if (!isValidChatId(targetChatId)) {
+      return res.status(400).json({ error: "No valid target Chat ID set on this schedule or default config." });
+    }
+    await executeScheduleDelivery({
+      botToken: cfg.botToken,
+      schedule: sched,
+      targetChatId,
+      timezone: SCHEDULE_TIMEZONE
+    });
+    await ref.update({
+      lastCloudRunStatus: "SENT (Manual)",
+      lastCloudRunAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    await logCloudDelivery(db, req.user.uid, {
+      scheduleTitle: sched.title || "Schedule",
+      chatId: targetChatId,
+      messagePreview: sched.message || "",
+      status: "SENT",
+      detail: "Sent immediately from Web Panel"
+    });
+    res.json({ ok: true, message: `Delivered "${sched.title}" to ${targetChatId}.` });
+  } catch (err) {
+    res.status(400).json({ error: err.message || "Failed to send schedule." });
   }
 });
 
@@ -326,11 +832,14 @@ app.delete("/api/schedules/:id", requireAuth, async (req, res) => {
     const id = String(req.params.id || "").trim();
     if (!isSafeDocId(id)) return res.status(400).json({ error: "Invalid schedule ID." });
     await db.collection("users").doc(req.user.uid).collection("cloud_schedules").doc(id).delete();
+    invalidateSchedulerCache(req.user.uid);
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message || "Failed to delete schedule." });
   }
 });
+
+// ---- Broadcast (Multi-Group / Multi-User with Templates, Action Buttons, Parse Mode) ----
 
 app.post("/api/broadcast", requireAuth, async (req, res) => {
   try {
@@ -340,37 +849,532 @@ app.post("/api/broadcast", requireAuth, async (req, res) => {
         return res.status(403).json({ error: "Broadcast feature is disabled for your plan or User Group." });
       }
     }
-    const targetsRaw = Array.isArray(req.body?.chatIds) ? req.body.chatIds : [];
-    const chatIds = targetsRaw.map((c) => String(c).trim()).filter(isValidChatId);
-    const message = String(req.body?.message || "").trim();
-    if (chatIds.length === 0) return res.status(400).json({ error: "Provide at least one valid Telegram Chat ID." });
-    if (!req.isAdmin && chatIds.length > Number(sub.maxBroadcastTargets || 5)) {
+    const richTargets = Array.isArray(req.body?.targets)
+      ? req.body.targets
+          .map((t) => ({
+            name: String(t?.name || t?.chatId || "").slice(0, 80),
+            chatId: String(t?.chatId || "").trim(),
+            topicId: Math.max(0, Number(t?.topicId || 0)) || null
+          }))
+          .filter((t) => isValidChatId(t.chatId))
+      : [];
+    const fallbackTargets = (Array.isArray(req.body?.chatIds) ? req.body.chatIds : [])
+      .map((c) => String(c).trim())
+      .filter(isValidChatId)
+      .map((chatId) => ({ name: chatId, chatId, topicId: null }));
+
+    const targetMap = new Map();
+    for (const t of [...richTargets, ...fallbackTargets]) {
+      const key = `${t.chatId}#${t.topicId || 0}`;
+      if (!targetMap.has(key)) targetMap.set(key, t);
+    }
+    const targets = Array.from(targetMap.values());
+    const label = String(req.body?.label || "").trim().slice(0, 48);
+    const title = String(req.body?.title || "").trim().slice(0, 120);
+    const rawMessage = String(req.body?.message || "").trim();
+    const parseMode = String(req.body?.parseMode || "NONE");
+    const actionButtonsSerialized = String(req.body?.actionButtonsSerialized || "");
+    const silentNotification = Boolean(req.body?.silentNotification);
+    const autoPin = Boolean(req.body?.autoPin);
+
+    if (targets.length === 0) return res.status(400).json({ error: "Select or enter at least one valid Telegram Chat ID." });
+    if (!rawMessage) return res.status(400).json({ error: "Broadcast message cannot be empty." });
+    if (!req.isAdmin && targets.length > Number(sub.maxBroadcastTargets || 5)) {
       return res.status(403).json({ error: `Max broadcast targets (${sub.maxBroadcastTargets}) exceeded.` });
     }
-    const cfgSnap = await db
-      .collection("users")
-      .doc(req.user.uid)
-      .collection("private_cloud_config")
-      .doc("telegram")
-      .get();
-    const botToken = cfgSnap.data()?.botToken;
-    if (!isValidBotToken(botToken)) {
+    const cfg = await getUserBotConfig(req.user.uid);
+    if (!isValidBotToken(cfg.botToken)) {
       return res.status(400).json({ error: "Save your Cloud Telegram Bot Token first." });
     }
 
+    const expanded = expandTemplatePlaceholders(rawMessage, {
+      scheduleTitle: title || label || "Broadcast",
+      timezone: SCHEDULE_TIMEZONE
+    });
+    const prefix = [label ? `[${label}]` : "", title].filter(Boolean).join(" ");
+    const finalMessage = prefix ? `${prefix}\n\n${expanded}` : expanded;
+
     let sent = 0;
     const errors = [];
-    for (const chatId of chatIds) {
+    const results = [];
+    for (const target of targets) {
       try {
-        await sendTelegramMessage({ botToken, chatId, text: message });
+        await sendTelegramMessage({
+          botToken: cfg.botToken,
+          chatId: target.chatId,
+          text: finalMessage,
+          parseMode,
+          silentNotification,
+          actionButtonsSerialized,
+          autoPin,
+          messageThreadId: target.topicId,
+          scheduleKey: "broadcast"
+        });
+        await logCloudDelivery(db, req.user.uid, {
+          scheduleTitle: title || (label ? `Broadcast (${label})` : "Multi-Group Broadcast"),
+          chatId: target.chatId,
+          messagePreview: finalMessage,
+          status: "SENT",
+          detail: target.topicId ? `Sent to topic #${target.topicId} via Broadcast` : "Sent via Cloud Broadcast"
+        });
+        results.push({ name: target.name, chatId: target.chatId, topicId: target.topicId, ok: true });
         sent++;
       } catch (e) {
-        errors.push(`${chatId}: ${e.message}`);
+        errors.push(`${target.name}: ${e.message}`);
+        results.push({ name: target.name, chatId: target.chatId, topicId: target.topicId, ok: false, error: e.message });
+        await logCloudDelivery(db, req.user.uid, {
+          scheduleTitle: title || (label ? `Broadcast (${label})` : "Multi-Group Broadcast"),
+          chatId: target.chatId,
+          messagePreview: finalMessage,
+          status: "FAILED",
+          detail: e.message || "Broadcast error"
+        });
       }
     }
-    res.json({ ok: true, sent, total: chatIds.length, errors });
+    res.json({ ok: true, sent, total: targets.length, errors, results });
   } catch (err) {
     res.status(500).json({ error: err.message || "Broadcast failed." });
+  }
+});
+
+// ---- Saved Recipients / Groups Directory ----
+
+app.post("/api/groups", requireAuth, async (req, res) => {
+  try {
+    const name = String(req.body?.name || "").trim().slice(0, 100);
+    const chatId = String(req.body?.chatId || "").trim();
+    const targetType = String(req.body?.targetType || "GROUP").toUpperCase() === "INDIVIDUAL" ? "INDIVIDUAL" : "GROUP";
+    const topicId = Math.max(0, Number(req.body?.topicId || 0));
+    const topicName = String(req.body?.topicName || "").trim().slice(0, 80);
+
+    if (!name) return res.status(400).json({ error: "Recipient name is required." });
+    if (!isValidChatId(chatId)) return res.status(400).json({ error: "Enter a valid Telegram Chat ID." });
+
+    const id = isSafeDocId(req.body?.id) ? req.body.id : `grp_${Date.now()}`;
+    await db
+      .collection("users")
+      .doc(req.user.uid)
+      .collection("cloud_groups")
+      .doc(id)
+      .set(
+        {
+          userId: req.user.uid,
+          name,
+          chatId,
+          targetType,
+          topicId: Number.isInteger(topicId) ? topicId : 0,
+          topicName,
+          updatedAt: FieldValue.serverTimestamp()
+        },
+        { merge: true }
+      );
+    res.json({ ok: true, id });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to save recipient." });
+  }
+});
+
+app.delete("/api/groups/:id", requireAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!isSafeDocId(id)) return res.status(400).json({ error: "Invalid recipient ID." });
+    await db.collection("users").doc(req.user.uid).collection("cloud_groups").doc(id).delete();
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to delete recipient." });
+  }
+});
+
+// ---- Advanced Message Templates ----
+
+app.post("/api/templates", requireAuth, async (req, res) => {
+  try {
+    const name = String(req.body?.name || "").trim().slice(0, 100);
+    const category = String(req.body?.category || "General").trim().slice(0, 48);
+    const body = String(req.body?.body || "").trim().slice(0, 4096);
+    const parseModeRaw = String(req.body?.parseMode || "NONE");
+    const parseMode = ["NONE", "HTML", "MARKDOWN_V2", "Markdown", "MarkdownV2"].includes(parseModeRaw)
+      ? parseModeRaw
+      : "NONE";
+    if (!name || !body) return res.status(400).json({ error: "Template name and message body are required." });
+
+    const id = isSafeDocId(req.body?.id) ? req.body.id : `tpl_${Date.now()}`;
+    await db
+      .collection("users")
+      .doc(req.user.uid)
+      .collection("cloud_templates")
+      .doc(id)
+      .set(
+        {
+          userId: req.user.uid,
+          name,
+          category,
+          body,
+          parseMode,
+          updatedAt: FieldValue.serverTimestamp()
+        },
+        { merge: true }
+      );
+    res.json({ ok: true, id });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to save template." });
+  }
+});
+
+app.delete("/api/templates/:id", requireAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!isSafeDocId(id)) return res.status(400).json({ error: "Invalid template ID." });
+    await db.collection("users").doc(req.user.uid).collection("cloud_templates").doc(id).delete();
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to delete template." });
+  }
+});
+
+// ---- Company Holiday Calendar ----
+
+app.post("/api/holidays", requireAuth, async (req, res) => {
+  try {
+    const dateIso = String(req.body?.dateIso || "").trim();
+    const label = String(req.body?.label || "").trim().slice(0, 100);
+    if (!isValidIsoDate(dateIso)) return res.status(400).json({ error: "Select a valid date (YYYY-MM-DD)." });
+    if (!label) return res.status(400).json({ error: "Holiday name is required." });
+
+    const id = `hol_${dateIso.replace(/-/g, "_")}`;
+    await db
+      .collection("users")
+      .doc(req.user.uid)
+      .collection("cloud_holidays")
+      .doc(id)
+      .set(
+        {
+          userId: req.user.uid,
+          dateIso,
+          label,
+          updatedAt: FieldValue.serverTimestamp()
+        },
+        { merge: true }
+      );
+    invalidateSchedulerCache(req.user.uid);
+    res.json({ ok: true, id });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to save holiday." });
+  }
+});
+
+app.delete("/api/holidays/:id", requireAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!isSafeDocId(id)) return res.status(400).json({ error: "Invalid holiday ID." });
+    await db.collection("users").doc(req.user.uid).collection("cloud_holidays").doc(id).delete();
+    invalidateSchedulerCache(req.user.uid);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to delete holiday." });
+  }
+});
+
+// ---- Team Roster, Quick Polls, Nudges & Manager Summary ----
+
+app.post("/api/team-members", requireAuth, async (req, res) => {
+  try {
+    const name = String(req.body?.name || "").trim().slice(0, 100);
+    const telegramUserId = String(req.body?.telegramUserId || "").trim().slice(0, 64);
+    const username = String(req.body?.username || "").replace(/^@/, "").trim().slice(0, 64);
+    const department = String(req.body?.department || "").trim().slice(0, 64);
+    const isActive = req.body?.isActive !== false;
+    if (!name || !telegramUserId) {
+      return res.status(400).json({ error: "Member name and Telegram User ID are required." });
+    }
+    const id = isSafeDocId(req.body?.id) ? req.body.id : `mem_${Date.now()}`;
+    await db
+      .collection("users")
+      .doc(req.user.uid)
+      .collection("cloud_team_members")
+      .doc(id)
+      .set(
+        {
+          userId: req.user.uid,
+          name,
+          telegramUserId,
+          username,
+          department,
+          isActive,
+          updatedAt: FieldValue.serverTimestamp()
+        },
+        { merge: true }
+      );
+    res.json({ ok: true, id });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to save team member." });
+  }
+});
+
+app.delete("/api/team-members/:id", requireAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!isSafeDocId(id)) return res.status(400).json({ error: "Invalid member ID." });
+    await db.collection("users").doc(req.user.uid).collection("cloud_team_members").doc(id).delete();
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to delete team member." });
+  }
+});
+
+app.post("/api/team-members/import-individuals", requireAuth, async (req, res) => {
+  try {
+    const uid = req.user.uid;
+    const userRef = db.collection("users").doc(uid);
+    const [grpSnap, teamSnap] = await Promise.all([
+      userRef.collection("cloud_groups").get(),
+      userRef.collection("cloud_team_members").get()
+    ]);
+    const existingIds = new Set(teamSnap.docs.map((d) => String(d.data()?.telegramUserId || "").trim()));
+    let added = 0;
+    for (const doc of grpSnap.docs) {
+      const g = doc.data();
+      const cid = String(g.chatId || "").trim();
+      const isIndiv = g.targetType === "INDIVIDUAL" || /^[0-9]{5,20}$/.test(cid);
+      if (!isIndiv || existingIds.has(cid)) continue;
+      await userRef.collection("cloud_team_members").doc(`mem_${cid}`).set({
+        userId: uid,
+        name: String(g.name || `User ${cid}`).slice(0, 100),
+        telegramUserId: cid,
+        username: "",
+        department: "Imported",
+        isActive: true,
+        updatedAt: FieldValue.serverTimestamp()
+      }, { merge: true });
+      existingIds.add(cid);
+      added++;
+    }
+    res.json({ ok: true, added });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to import individuals." });
+  }
+});
+
+app.post("/api/polls/send", requireAuth, async (req, res) => {
+  try {
+    const sub = await ensureUserDoc(req.user);
+    if (!req.isAdmin && (!isSubscriptionActive(sub, Date.now()) || sub.reportsPollsEnabled === false)) {
+      return res.status(403).json({ error: "Polls & Reports feature is disabled for your User Group." });
+    }
+    const cfg = await getUserBotConfig(req.user.uid);
+    if (!isValidBotToken(cfg.botToken)) return res.status(400).json({ error: "Save your Bot Token first." });
+    const chatId = String(req.body?.chatId || cfg.defaultChatId || "").trim();
+    const question = String(req.body?.question || "").trim();
+    const options = Array.isArray(req.body?.options) ? req.body.options : [];
+    const pollRes = await sendTelegramPoll({
+      botToken: cfg.botToken,
+      chatId,
+      question,
+      options,
+      isAnonymous: req.body?.isAnonymous !== false,
+      allowsMultipleAnswers: Boolean(req.body?.allowsMultipleAnswers),
+      silentNotification: Boolean(req.body?.silentNotification),
+      autoPin: Boolean(req.body?.autoPin)
+    });
+    if (pollRes.pollId) {
+      await db.collection("users").doc(req.user.uid).collection("cloud_polls").doc(`poll_${pollRes.pollId}`).set({
+        userId: req.user.uid,
+        pollId: pollRes.pollId,
+        chatId,
+        question: question.slice(0, 300),
+        totalVoterCount: 0,
+        isClosed: false,
+        options: (pollRes.options || []).map((t) => ({ text: t, voterCount: 0 })),
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
+      }, { merge: true });
+    }
+    await logCloudDelivery(db, req.user.uid, {
+      scheduleTitle: "Quick Poll",
+      chatId,
+      messagePreview: question,
+      status: "SENT",
+      detail: `Poll sent (${options.length} options)`
+    });
+    res.json({ ok: true, pollId: pollRes.pollId, message: "Poll sent to Telegram!" });
+  } catch (err) {
+    res.status(400).json({ error: err.message || "Failed to send poll." });
+  }
+});
+
+app.post("/api/ops/sync-updates", requireAuth, async (req, res) => {
+  try {
+    const cfg = await getUserBotConfig(req.user.uid);
+    if (!isValidBotToken(cfg.botToken)) {
+      return res.status(400).json({ error: "Save your Cloud Telegram Bot Token first." });
+    }
+    const result = await syncTelegramUpdates(db, req.user.uid, cfg.botToken);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message || "Failed to sync Telegram replies & votes." });
+  }
+});
+
+app.get("/api/reports/csv", requireAuth, async (req, res) => {
+  try {
+    const snap = await db
+      .collection("users")
+      .doc(req.user.uid)
+      .collection("cloud_reports")
+      .orderBy("receivedAt", "desc")
+      .limit(500)
+      .get();
+    const header = "Timestamp,SenderName,Username,UserId,ChatTitle,ChatId,ReplyText";
+    const rows = snap.docs.map((d) => {
+      const r = d.data();
+      const iso = r.receivedAt ? new Date(Number(r.receivedAt)).toISOString() : "";
+      return [iso, r.senderName, r.senderUsername, r.senderUserId, r.chatTitle, r.chatId, r.text]
+        .map(csvEscape)
+        .join(",");
+    });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="teleschedule-team-reports.csv"');
+    res.send([header, ...rows].join("\n"));
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Reports CSV export failed." });
+  }
+});
+
+app.delete("/api/reports", requireAuth, async (req, res) => {
+  try {
+    const snap = await db.collection("users").doc(req.user.uid).collection("cloud_reports").limit(300).get();
+    const batch = db.batch();
+    for (const d of snap.docs) batch.delete(d.ref);
+    await batch.commit();
+    res.json({ ok: true, deleted: snap.size });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to clear reports." });
+  }
+});
+
+app.delete("/api/polls/:id", requireAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!isSafeDocId(id)) return res.status(400).json({ error: "Invalid poll ID." });
+    await db.collection("users").doc(req.user.uid).collection("cloud_polls").doc(id).delete();
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to delete poll." });
+  }
+});
+
+app.delete("/api/acks", requireAuth, async (req, res) => {
+  try {
+    const snap = await db.collection("users").doc(req.user.uid).collection("cloud_acks").limit(300).get();
+    const batch = db.batch();
+    for (const d of snap.docs) batch.delete(d.ref);
+    await batch.commit();
+    res.json({ ok: true, deleted: snap.size });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to clear acknowledgements." });
+  }
+});
+
+app.post("/api/ops/nudge", requireAuth, async (req, res) => {
+  try {
+    const sub = await ensureUserDoc(req.user);
+    if (!req.isAdmin && (!isSubscriptionActive(sub, Date.now()) || sub.reportsPollsEnabled === false)) {
+      return res.status(403).json({ error: "Polls & Reports feature is disabled for your User Group." });
+    }
+    const cfg = await getUserBotConfig(req.user.uid);
+    if (!isValidBotToken(cfg.botToken)) return res.status(400).json({ error: "Save your Bot Token first." });
+    const memberIds = Array.isArray(req.body?.memberChatIds) ? req.body.memberChatIds : [];
+    const note = String(req.body?.message || "Hi! Gentle reminder to submit your daily status update.").trim();
+    const validTargets = memberIds.map((c) => String(c).trim()).filter(isValidChatId);
+    if (!validTargets.length) return res.status(400).json({ error: "Select at least one team member to nudge." });
+
+    let sent = 0;
+    const errors = [];
+    for (const target of validTargets) {
+      try {
+        await sendTelegramMessage({ botToken: cfg.botToken, chatId: target, text: note });
+        await logCloudDelivery(db, req.user.uid, {
+          scheduleTitle: "Private Nudge",
+          chatId: target,
+          messagePreview: note,
+          status: "SENT",
+          detail: "Private reminder sent"
+        });
+        sent++;
+      } catch (e) {
+        errors.push(`${target}: ${e.message}`);
+      }
+    }
+    res.json({ ok: true, sent, total: validTargets.length, errors });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Nudge failed." });
+  }
+});
+
+app.post("/api/ops/summary", requireAuth, async (req, res) => {
+  try {
+    const cfg = await getUserBotConfig(req.user.uid);
+    if (!isValidBotToken(cfg.botToken)) return res.status(400).json({ error: "Save your Bot Token first." });
+    const managerChatId = String(req.body?.chatId || cfg.defaultChatId || "").trim();
+    const summaryText = String(req.body?.summaryText || "").trim();
+    if (!isValidChatId(managerChatId)) return res.status(400).json({ error: "Enter a valid Manager/Group Chat ID." });
+    if (!summaryText) return res.status(400).json({ error: "Summary text cannot be empty." });
+
+    await sendTelegramMessage({ botToken: cfg.botToken, chatId: managerChatId, text: summaryText });
+    await logCloudDelivery(db, req.user.uid, {
+      scheduleTitle: "Manager Summary",
+      chatId: managerChatId,
+      messagePreview: summaryText,
+      status: "SENT",
+      detail: "Summary report sent"
+    });
+    res.json({ ok: true, message: "Manager summary sent!" });
+  } catch (err) {
+    res.status(400).json({ error: err.message || "Failed to send summary." });
+  }
+});
+
+// ---- Delivery Reports & Logs ----
+
+app.get("/api/logs/csv", requireAuth, async (req, res) => {
+  try {
+    const snap = await db
+      .collection("users")
+      .doc(req.user.uid)
+      .collection("cloud_logs")
+      .orderBy("timestampMs", "desc")
+      .limit(500)
+      .get();
+    const header = "Timestamp,Schedule,ChatId,Status,Detail,MessagePreview";
+    const rows = snap.docs.map((d) => {
+      const l = d.data();
+      const iso = l.timestampMs ? new Date(Number(l.timestampMs)).toISOString() : "";
+      return [iso, l.scheduleTitle, l.chatId, l.status, l.detail, l.messagePreview]
+        .map(csvEscape)
+        .join(",");
+    });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", "attachment; filename=\"teleschedule-delivery-report.csv\"");
+    res.send([header, ...rows].join("\n"));
+  } catch (err) {
+    res.status(500).json({ error: err.message || "CSV export failed." });
+  }
+});
+
+app.delete("/api/logs", requireAuth, async (req, res) => {
+  try {
+    const snap = await db
+      .collection("users")
+      .doc(req.user.uid)
+      .collection("cloud_logs")
+      .limit(300)
+      .get();
+    const batch = db.batch();
+    for (const d of snap.docs) batch.delete(d.ref);
+    await batch.commit();
+    res.json({ ok: true, deleted: snap.size });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to clear logs." });
   }
 });
 
@@ -387,19 +1391,22 @@ app.post("/api/payments/upi/init", requireAuth, async (req, res) => {
     if (!planSnap.exists) return res.status(404).json({ error: "Plan not found." });
     const plan = planSnap.data();
     const billing = billingSnap.data() || {};
-    if (!billing.upiEnabled || !billing.upiVpa) {
-      return res.status(400).json({ error: "Merchant UPI ID is not configured yet by Admin." });
+    if (!billing.upiEnabled || (!billing.upiVpa && !billing.upiQrImageDataUrl)) {
+      return res.status(400).json({ error: "Merchant UPI ID / QR is not configured yet by Admin." });
     }
 
     const orderRef = db.collection("payment_orders").doc();
     const gatewayOrderId = `UPI_${Date.now()}_${orderRef.id.slice(0, 6).toUpperCase()}`;
-    const upiLink = buildUpiDeepLink({
-      upiVpa: billing.upiVpa,
-      merchantName: billing.merchantName,
-      amountInr: plan.priceInr,
-      orderRef: gatewayOrderId,
-      planName: plan.name
-    });
+    const upiLink = billing.upiVpa
+      ? buildUpiDeepLink({
+          upiVpa: billing.upiVpa,
+          merchantName: billing.merchantName,
+          amountInr: plan.priceInr,
+          orderRef: gatewayOrderId,
+          planName: plan.name
+        })
+      : "";
+    const upiQrDataUrl = upiLink ? await generateUpiQrPngDataUrl(upiLink) : "";
 
     await orderRef.set({
       userId: req.user.uid,
@@ -421,7 +1428,17 @@ app.post("/api/payments/upi/init", requireAuth, async (req, res) => {
       updatedAt: FieldValue.serverTimestamp()
     });
 
-    res.json({ ok: true, orderId: orderRef.id, gatewayOrderId, upiVpa: billing.upiVpa, upiLink, amountInr: plan.priceInr });
+    res.json({
+      ok: true,
+      orderId: orderRef.id,
+      gatewayOrderId,
+      upiVpa: billing.upiVpa || "",
+      upiLink,
+      upiQrDataUrl,
+      uploadedQrImageDataUrl: billing.upiQrImageDataUrl || "",
+      amountInr: plan.priceInr,
+      planName: plan.name
+    });
   } catch (err) {
     res.status(500).json({ error: err.message || "Could not create UPI order." });
   }
@@ -559,11 +1576,12 @@ app.post("/api/webhooks/payu", async (req, res) => {
     const mihpayid = String(payload.mihpayid || payload.txnid || "");
 
     if (isSafeDocId(orderId) && status === "success") {
-      await activateSubscriptionForOrder(db, orderId, {
+      const result = await activateSubscriptionForOrder(db, orderId, {
         gatewayRef: mihpayid,
         reviewedByEmail: "payu-webhook",
         adminRemark: `Auto-activated via PayU (${mihpayid})`
       });
+      invalidateSchedulerCache(result.userId);
       return res.redirect("/?payment=success");
     }
     if (isSafeDocId(orderId)) {
@@ -580,7 +1598,7 @@ app.post("/api/webhooks/payu", async (req, res) => {
   }
 });
 
-// Future-ready Razorpay Webhook (HMAC-SHA256 verified with raw request body)
+// Razorpay Webhook (HMAC-SHA256 verified with raw request body)
 app.post("/api/webhooks/razorpay", async (req, res) => {
   const secret = (process.env.RAZORPAY_WEBHOOK_SECRET || "").trim();
   if (!secret) {
@@ -595,11 +1613,12 @@ app.post("/api/webhooks/razorpay", async (req, res) => {
     const entity = req.body?.payload?.payment?.entity || {};
     const orderId = String(entity?.notes?.orderId || "").trim();
     if ((event === "payment.captured" || event === "payment_link.paid") && isSafeDocId(orderId)) {
-      await activateSubscriptionForOrder(db, orderId, {
+      const result = await activateSubscriptionForOrder(db, orderId, {
         gatewayRef: String(entity.id || ""),
         reviewedByEmail: "razorpay-webhook",
         adminRemark: `Auto-activated via Razorpay (${entity.id || ""})`
       });
+      invalidateSchedulerCache(result.userId);
     }
     res.json({ ok: true });
   } catch (err) {
@@ -618,12 +1637,19 @@ app.get("/api/admin/dashboard", requireAuth, requireAdmin, async (_req, res) => 
       db.collection("subscription_plans").orderBy("sortOrder").get(),
       db.collection("app_config").doc("billing").get()
     ]);
+    const billing = billingSnap.exists ? billingSnap.data() : {};
+    const merchantUpiUri = buildStaticMerchantUpiUri(billing.upiVpa, billing.merchantName);
+    const merchantUpiQrDataUrl = merchantUpiUri ? await generateUpiQrPngDataUrl(merchantUpiUri) : "";
     res.json({
       subscribers: usersSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
       userGroups: groupsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
       orders: ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
       plans: plansSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-      billing: billingSnap.exists ? billingSnap.data() : {}
+      billing: {
+        ...billing,
+        merchantUpiUri,
+        merchantUpiQrDataUrl
+      }
     });
   } catch (err) {
     res.status(500).json({ error: err.message || "Failed to load admin dashboard." });
@@ -657,9 +1683,60 @@ app.post("/api/admin/subscribers/:uid", requireAuth, requireAdmin, async (req, r
       update.expiresAtEpochMs = base + Number(b.extendDays) * 86_400_000;
     }
     await db.collection("users").doc(uid).update(update);
+    invalidateSchedulerCache(uid);
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message || "Failed to update subscriber." });
+  }
+});
+
+// Assign a specific INR Plan directly to any user from the Admin Portal
+app.post("/api/admin/subscribers/:uid/assign-plan", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const uid = String(req.params.uid || "").trim();
+    const planId = String(req.body?.planId || "").trim();
+    if (!isSafeDocId(uid) || !isSafeDocId(planId)) {
+      return res.status(400).json({ error: "Invalid user ID or plan ID." });
+    }
+    const [userSnap, planSnap] = await Promise.all([
+      db.collection("users").doc(uid).get(),
+      db.collection("subscription_plans").doc(planId).get()
+    ]);
+    if (!userSnap.exists) return res.status(404).json({ error: "Subscriber not found." });
+    if (!planSnap.exists) return res.status(404).json({ error: "INR Plan not found." });
+
+    const plan = planSnap.data();
+    const customDays = Number(req.body?.durationDays || plan.durationDays || 30);
+    const durationDays = Math.max(1, Math.min(3650, Number.isFinite(customDays) ? customDays : 30));
+    const currentExpiry = Number(userSnap.data()?.expiresAtEpochMs || 0);
+    const baseMs = req.body?.stackValidity ? Math.max(Date.now(), currentExpiry) : Date.now();
+    const expiresAtEpochMs = baseMs + durationDays * 86_400_000;
+    const note = String(req.body?.adminNote || `Assigned ₹${plan.priceInr} ${plan.name} by ${req.user.email || "Admin"}`).slice(0, 300);
+
+    await db.collection("users").doc(uid).update({
+      planId,
+      planName: String(plan.name || planId),
+      subscriptionStatus: "ACTIVE",
+      webAccessEnabled: Boolean(plan.webAccessEnabled),
+      mobileAccessEnabled: plan.mobileAccessEnabled !== false,
+      maxSchedules: Math.max(1, Number(plan.maxSchedules || 25)),
+      maxBroadcastTargets: Math.max(1, Number(plan.maxBroadcastTargets || 50)),
+      expiresAtEpochMs,
+      lastPaymentGateway: "ADMIN_GRANT",
+      lastPaymentRef: `ADMIN_${planId}_${Date.now()}`,
+      adminNote: note,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    invalidateSchedulerCache(uid);
+    res.json({
+      ok: true,
+      planName: plan.name,
+      priceInr: plan.priceInr,
+      durationDays,
+      expiresAtEpochMs
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to assign INR plan." });
   }
 });
 
@@ -732,6 +1809,7 @@ app.post("/api/admin/user-groups/assign", requireAuth, requireAdmin, async (req,
       maxBroadcastTargets: Number(g.maxBroadcastTargets),
       updatedAt: FieldValue.serverTimestamp()
     });
+    invalidateSchedulerCache(userId);
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message || "Failed to assign User Group." });
@@ -761,6 +1839,7 @@ app.post("/api/admin/user-groups/apply", requireAuth, requireAdmin, async (req, 
       });
     }
     await batch.commit();
+    invalidateSchedulerCache();
     res.json({ ok: true, updatedCount: members.size });
   } catch (err) {
     res.status(500).json({ error: err.message || "Failed to apply group options." });
@@ -776,6 +1855,7 @@ app.post("/api/admin/payments/:orderId/approve", requireAuth, requireAdmin, asyn
       reviewedByEmail: req.user.email || "admin",
       adminRemark: remark
     });
+    invalidateSchedulerCache(result.userId);
     res.json({ ok: true, ...result });
   } catch (err) {
     res.status(500).json({ error: err.message || "Failed to approve payment." });
@@ -835,27 +1915,58 @@ app.post("/api/admin/plans", requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
+app.delete("/api/admin/plans/:id", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!isSafeDocId(id)) return res.status(400).json({ error: "Invalid plan ID." });
+    await db.collection("subscription_plans").doc(id).delete();
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to delete plan." });
+  }
+});
+
 app.post("/api/admin/billing-config", requireAuth, requireAdmin, async (req, res) => {
   try {
     const b = req.body || {};
     const ref = db.collection("app_config").doc("billing");
     const prev = await ref.get();
+    const prevData = prev.exists ? prev.data() : {};
+
+    let upiQrImageDataUrl = prevData.upiQrImageDataUrl || "";
+    if (Object.prototype.hasOwnProperty.call(b, "upiQrImageDataUrl")) {
+      const candidate = String(b.upiQrImageDataUrl || "").trim();
+      if (!isValidRasterQrDataUrl(candidate)) {
+        return res.status(400).json({
+          error: "Invalid QR image format. Upload a PNG, JPG, or WebP picture under 320 KB."
+        });
+      }
+      upiQrImageDataUrl = candidate;
+    }
+
+    const merchantName = String(b.merchantName || "ZERONE Tech").slice(0, 80);
+    const upiVpa = String(b.upiVpa || "").trim().slice(0, 100);
+
     await ref.set(
       {
-        merchantName: String(b.merchantName || "ZERONE Tech").slice(0, 80),
-        upiVpa: String(b.upiVpa || "").trim().slice(0, 100),
+        merchantName,
+        upiVpa,
+        upiQrImageDataUrl,
         upiEnabled: Boolean(b.upiEnabled),
         payuEnabled: Boolean(b.payuEnabled),
         payuTestMode: Boolean(b.payuTestMode),
         razorpayEnabled: Boolean(b.razorpayEnabled),
         supportEmail: String(b.supportEmail || BOOTSTRAPPED_ADMIN_EMAIL).trim().slice(0, 100),
         trialDays: Math.max(1, Number(b.trialDays || 7)),
-        createdAt: prev.exists ? prev.data().createdAt : FieldValue.serverTimestamp(),
+        createdAt: prev.exists ? prevData.createdAt : FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp()
       },
       { merge: true }
     );
-    res.json({ ok: true });
+
+    const merchantUpiUri = buildStaticMerchantUpiUri(upiVpa, merchantName);
+    const merchantUpiQrDataUrl = merchantUpiUri ? await generateUpiQrPngDataUrl(merchantUpiUri) : "";
+    res.json({ ok: true, merchantUpiQrDataUrl, upiQrImageDataUrl });
   } catch (err) {
     res.status(500).json({ error: err.message || "Failed to save billing settings." });
   }
@@ -879,13 +1990,26 @@ app.post("/api/cron/run-schedules", async (req, res) => {
 
 // ================= STATIC PUBLIC PORTALS =================
 
+function setNoCacheHtml(res) {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+}
+
 app.get("/admin", (_req, res) => {
+  setNoCacheHtml(res);
   res.sendFile(path.join(PUBLIC_DIR, "admin.html"));
 });
 
-app.use(express.static(PUBLIC_DIR));
+app.use(
+  express.static(PUBLIC_DIR, {
+    etag: false,
+    setHeaders: (res) => setNoCacheHtml(res)
+  })
+);
 
 app.get("*", (_req, res) => {
+  setNoCacheHtml(res);
   res.sendFile(path.join(PUBLIC_DIR, "index.html"));
 });
 

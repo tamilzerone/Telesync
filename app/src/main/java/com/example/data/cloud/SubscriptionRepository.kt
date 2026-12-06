@@ -2,7 +2,11 @@ package com.example.data.cloud
 
 import android.content.Context
 import com.example.R
+import com.example.data.local.HolidayDateEntity
+import com.example.data.local.MessageTemplateEntity
 import com.example.data.local.ReminderScheduleEntity
+import com.example.data.local.TeamMemberEntity
+import com.example.data.local.TelegramGroupEntity
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -952,7 +956,7 @@ class SubscriptionRepository(
             if (activeUid.isNullOrBlank()) return Result.success(Unit)
             val ref = db.collection("users").document(uid).collection("cloud_schedules").document(docId)
             val existing = ref.get().await()
-            val safeUnit = entity.intervalUnit.uppercase().takeIf { it in listOf("MINUTES", "HOURS", "DAYS") } ?: "DAYS"
+            val safeUnit = entity.intervalUnit.uppercase().takeIf { it in listOf("MINUTES", "HOURS", "DAYS", "WEEKS") } ?: "DAYS"
             val safeParseMode = entity.parseMode.uppercase().takeIf { it in listOf("NONE", "HTML", "MARKDOWN_V2") } ?: "NONE"
             val common = mapOf(
                 "userId" to uid,
@@ -971,6 +975,9 @@ class SubscriptionRepository(
                 "autoPin" to entity.autoPin,
                 "deletePreviousMessage" to entity.deletePreviousMessage,
                 "actionButtonsSerialized" to entity.actionButtonsSerialized.trim().take(512),
+                "pollOptionsSerialized" to entity.pollOptionsSerialized.trim().take(1024),
+                "pollIsAnonymous" to entity.pollIsAnonymous,
+                "pollAllowsMultipleAnswers" to entity.pollAllowsMultipleAnswers,
                 "enabled" to entity.isEnabled,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -994,12 +1001,244 @@ class SubscriptionRepository(
         val path = "users/$uid/cloud_schedules/$docId"
         return try {
             if (auth.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
-            db.collection("users").document(uid).collection("cloud_schedules").document(docId).delete().await()
+            val col = db.collection("users").document(uid).collection("cloud_schedules")
+            col.document(docId).delete().await()
+            runCatching { col.document("sched_$localId").delete().await() }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Synced Workspace Collections (Bot Config, Groups, Templates, Holidays, Team Roster) ---
+
+    suspend fun saveCloudTelegramConfig(uid: String, botToken: String, defaultChatId: String): Result<Unit> {
+        if (uid.isBlank() || auth.currentUser?.uid != uid) return Result.success(Unit)
+        val path = "users/$uid/private_cloud_config/telegram"
+        return try {
+            db.collection("users").document(uid)
+                .collection("private_cloud_config").document("telegram")
+                .set(
+                    mapOf(
+                        "botToken" to botToken.trim().take(128),
+                        "defaultChatId" to defaultChatId.trim().take(64),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getCloudTelegramConfig(uid: String): CloudTelegramConfig? {
+        if (uid.isBlank() || auth.currentUser?.uid != uid) return null
+        return try {
+            val snap = db.collection("users").document(uid)
+                .collection("private_cloud_config").document("telegram").get().await()
+            if (snap.exists()) snap.toObject(CloudTelegramConfig::class.java) else null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun getAllCloudGroupsSnapshot(uid: String): List<CloudGroupRecord> {
+        if (uid.isBlank()) return emptyList()
+        return try {
+            db.collection("users").document(uid).collection("cloud_groups").get().await()
+                .toObjects(CloudGroupRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun upsertCloudGroup(uid: String, entity: TelegramGroupEntity): Result<Unit> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+        val docId = sanitizeDocId("grp_${entity.chatId}")
+        return try {
+            db.collection("users").document(uid).collection("cloud_groups").document(docId)
+                .set(
+                    mapOf(
+                        "userId" to uid,
+                        "name" to entity.name.trim().ifBlank { "Recipient" }.take(100),
+                        "chatId" to entity.chatId.trim().take(64),
+                        "targetType" to if (entity.targetType.equals("INDIVIDUAL", true)) "INDIVIDUAL" else "GROUP",
+                        "topicId" to (entity.topicId ?: 0).coerceAtLeast(0),
+                        "topicName" to entity.topicName.trim().take(80),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCloudGroup(uid: String, chatId: String): Result<Unit> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+        val docId = sanitizeDocId("grp_$chatId")
+        return try {
+            db.collection("users").document(uid).collection("cloud_groups").document(docId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getAllCloudTemplatesSnapshot(uid: String): List<CloudTemplateRecord> {
+        if (uid.isBlank()) return emptyList()
+        return try {
+            db.collection("users").document(uid).collection("cloud_templates").get().await()
+                .toObjects(CloudTemplateRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun upsertCloudTemplate(uid: String, entity: MessageTemplateEntity): Result<Unit> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+        val docId = sanitizeDocId("tpl_${entity.name.lowercase()}")
+        val safeMode = entity.parseMode.uppercase().takeIf { it in listOf("NONE", "HTML", "MARKDOWN_V2") } ?: "NONE"
+        return try {
+            db.collection("users").document(uid).collection("cloud_templates").document(docId)
+                .set(
+                    mapOf(
+                        "userId" to uid,
+                        "name" to entity.name.trim().ifBlank { "Template" }.take(100),
+                        "category" to entity.category.trim().ifBlank { "Office" }.take(48),
+                        "body" to entity.body.trim().take(4096),
+                        "parseMode" to safeMode,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCloudTemplate(uid: String, templateName: String): Result<Unit> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+        val docId = sanitizeDocId("tpl_${templateName.lowercase()}")
+        return try {
+            db.collection("users").document(uid).collection("cloud_templates").document(docId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getAllCloudHolidaysSnapshot(uid: String): List<CloudHolidayRecord> {
+        if (uid.isBlank()) return emptyList()
+        return try {
+            db.collection("users").document(uid).collection("cloud_holidays").get().await()
+                .toObjects(CloudHolidayRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun upsertCloudHoliday(uid: String, entity: HolidayDateEntity): Result<Unit> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+        val docId = sanitizeDocId("hol_${entity.dateIso.replace('-', '_')}")
+        return try {
+            db.collection("users").document(uid).collection("cloud_holidays").document(docId)
+                .set(
+                    mapOf(
+                        "userId" to uid,
+                        "dateIso" to entity.dateIso.trim().take(16),
+                        "label" to entity.label.trim().ifBlank { "Holiday" }.take(100),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCloudHoliday(uid: String, dateIso: String): Result<Unit> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+        val docId = sanitizeDocId("hol_${dateIso.replace('-', '_')}")
+        return try {
+            db.collection("users").document(uid).collection("cloud_holidays").document(docId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getAllCloudTeamMembersSnapshot(uid: String): List<CloudTeamMemberRecord> {
+        if (uid.isBlank()) return emptyList()
+        return try {
+            db.collection("users").document(uid).collection("cloud_team_members").get().await()
+                .toObjects(CloudTeamMemberRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun upsertCloudTeamMember(uid: String, entity: TeamMemberEntity): Result<Unit> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+        val docId = sanitizeDocId("mem_${entity.telegramUserId}")
+        return try {
+            db.collection("users").document(uid).collection("cloud_team_members").document(docId)
+                .set(
+                    mapOf(
+                        "userId" to uid,
+                        "name" to entity.name.trim().ifBlank { "Member" }.take(100),
+                        "telegramUserId" to entity.telegramUserId.trim().take(64),
+                        "username" to entity.username.trim().take(64),
+                        "department" to entity.department.trim().take(64),
+                        "isActive" to entity.isActive,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCloudTeamMember(uid: String, telegramUserId: String): Result<Unit> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+        val docId = sanitizeDocId("mem_$telegramUserId")
+        return try {
+            db.collection("users").document(uid).collection("cloud_team_members").document(docId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Result.failure(e)
         }
     }
@@ -1087,9 +1326,16 @@ class SubscriptionRepository(
             requireUserId()
             val ref = db.collection("app_config").document("billing")
             val existing = ref.get().await()
+            val cleanQr = config.upiQrImageDataUrl.trim()
+            val validQr = if (cleanQr.isEmpty() || (cleanQr.length <= 450_000 && Regex("^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$").matches(cleanQr))) {
+                cleanQr
+            } else {
+                ""
+            }
             val common = mapOf(
                 "merchantName" to config.merchantName.trim().ifBlank { "ZERONE Tech" }.take(100),
                 "upiVpa" to config.upiVpa.trim().take(120),
+                "upiQrImageDataUrl" to validQr,
                 "upiEnabled" to config.upiEnabled,
                 "razorpayEnabled" to config.razorpayEnabled,
                 "payuEnabled" to config.payuEnabled,

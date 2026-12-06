@@ -10,7 +10,9 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -244,6 +246,7 @@ fun SubscriptionScreen(
     if (activeCheckout != null) {
         ActiveCheckoutDialog(
             session = activeCheckout,
+            uploadedQrImageDataUrl = subState.billingConfig.upiQrImageDataUrl,
             onCopy = ::copyText,
             onOpenUpiApp = { uri ->
                 openExternalUri(uri, "No UPI app installed on this device — scan the QR code from GPay/PhonePe/Paytm instead.")
@@ -355,6 +358,18 @@ fun SubscriptionScreen(
             ) {
                 item(key = "current_status_card") {
                     CurrentSubscriptionStatusCard(subState = subState)
+                }
+
+                val billingCfg = subState.billingConfig
+                if (billingCfg.upiEnabled && (billingCfg.upiVpa.isNotBlank() || billingCfg.upiQrImageDataUrl.isNotBlank())) {
+                    item(key = "merchant_upi_qr_card") {
+                        MerchantUpiQrQuickCard(
+                            merchantName = billingCfg.merchantName,
+                            upiVpa = billingCfg.upiVpa,
+                            uploadedQrDataUrl = billingCfg.upiQrImageDataUrl,
+                            onCopyUpi = { copyText("UPI ID", billingCfg.upiVpa) }
+                        )
+                    }
                 }
 
                 if (subState.isProcessingCheckout) {
@@ -757,8 +772,114 @@ private fun GatewayOptionCard(
 }
 
 @Composable
+private fun MerchantUpiQrQuickCard(
+    merchantName: String,
+    upiVpa: String,
+    uploadedQrDataUrl: String,
+    onCopyUpi: () -> Unit
+) {
+    val uploadedBitmap = remember(uploadedQrDataUrl) { decodeQrDataUrlToImageBitmap(uploadedQrDataUrl) }
+    val autoMatrix = remember(upiVpa, merchantName) {
+        if (upiVpa.isNotBlank()) {
+            val pn = Uri.encode(merchantName.ifBlank { "ZERONE Tech" })
+            QrCodeMatrix.encode("upi://pay?pa=${Uri.encode(upiVpa.trim())}&pn=$pn&cu=INR")
+        } else null
+    }
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Instant UPI QR Payment",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (upiVpa.isNotBlank()) "UPI ID: $upiVpa" else "Scan official merchant QR below",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = MonoFontFamily,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (upiVpa.isNotBlank()) {
+                    FilledTonalButton(onClick = onCopyUpi) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Copy UPI")
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (uploadedBitmap != null) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.White,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Image(
+                                bitmap = uploadedBitmap,
+                                contentDescription = "Merchant Uploaded UPI QR",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .padding(10.dp)
+                                    .size(150.dp)
+                            )
+                        }
+                        Text(
+                            text = "Official UPI QR",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (autoMatrix != null) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.White,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            QrMatrixCanvas(
+                                matrix = autoMatrix,
+                                modifier = Modifier
+                                    .padding(10.dp)
+                                    .size(150.dp)
+                            )
+                        }
+                        Text(
+                            text = "Scan UPI ID",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ActiveCheckoutDialog(
     session: ActiveCheckoutSession,
+    uploadedQrImageDataUrl: String,
     onCopy: (String, String) -> Unit,
     onOpenUpiApp: (String) -> Unit,
     onOpenRazorpayUrl: (String) -> Unit,
@@ -775,6 +896,9 @@ private fun ActiveCheckoutDialog(
         if (session.gatewayResult.upiIntentUri.isNotBlank()) {
             QrCodeMatrix.encode(session.gatewayResult.upiIntentUri)
         } else null
+    }
+    val uploadedQrBitmap = remember(uploadedQrImageDataUrl) {
+        decodeQrDataUrlToImageBitmap(uploadedQrImageDataUrl)
     }
 
     AlertDialog(
@@ -819,32 +943,69 @@ private fun ActiveCheckoutDialog(
 
                 when (gw) {
                     PaymentGatewayType.UPI_DIRECT -> {
+                        if (uploadedQrBitmap != null) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = Color.White,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Image(
+                                            bitmap = uploadedQrBitmap,
+                                            contentDescription = "Merchant Uploaded UPI QR",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .padding(10.dp)
+                                                .size(180.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "Merchant Official UPI QR",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                         if (upiQrMatrix != null) {
                             Box(
                                 modifier = Modifier.fillMaxWidth(),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = Color.White,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                ) {
-                                    QrMatrixCanvas(
-                                        matrix = upiQrMatrix,
-                                        modifier = Modifier
-                                            .padding(12.dp)
-                                            .size(180.dp)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = Color.White,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        QrMatrixCanvas(
+                                            matrix = upiQrMatrix,
+                                            modifier = Modifier
+                                                .padding(12.dp)
+                                                .size(180.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "Auto-filled ₹${order.amountInr} QR",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                         }
-                        Button(
-                            onClick = { onOpenUpiApp(session.gatewayResult.upiIntentUri) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Pay ₹${order.amountInr} via GPay / PhonePe / Paytm")
+                        if (session.gatewayResult.upiIntentUri.isNotBlank()) {
+                            Button(
+                                onClick = { onOpenUpiApp(session.gatewayResult.upiIntentUri) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Pay ₹${order.amountInr} via GPay / PhonePe / Paytm")
+                            }
                         }
                     }
 

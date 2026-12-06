@@ -3,9 +3,15 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -919,14 +925,42 @@ private fun AdminGatewaysAndWebTab(
     onRegenerateAdminPin: () -> Unit,
     onCopy: (String, String) -> Unit
 ) {
+    val context = LocalContext.current
     val cfg = subState.billingConfig
     var merchantName by remember(cfg.merchantName) { mutableStateOf(cfg.merchantName) }
     var upiVpa by remember(cfg.upiVpa) { mutableStateOf(cfg.upiVpa) }
+    var upiQrImageDataUrl by remember(cfg.upiQrImageDataUrl) { mutableStateOf(cfg.upiQrImageDataUrl) }
+    var qrUploadStatus by remember { mutableStateOf<String?>(null) }
     var supportEmail by remember(cfg.supportEmail) { mutableStateOf(cfg.supportEmail) }
     var upiEnabled by remember(cfg.upiEnabled) { mutableStateOf(cfg.upiEnabled) }
     var razorpayEnabled by remember(cfg.razorpayEnabled) { mutableStateOf(cfg.razorpayEnabled) }
     var payuEnabled by remember(cfg.payuEnabled) { mutableStateOf(cfg.payuEnabled) }
     var payuTestMode by remember(cfg.payuTestMode) { mutableStateOf(cfg.payuTestMode) }
+
+    val qrPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val encoded = encodeUriToCompressedQrDataUrl(context, uri)
+            if (encoded != null) {
+                upiQrImageDataUrl = encoded
+                qrUploadStatus = "QR picture ready (${encoded.length / 1024} KB). Tap Save Gateway Settings to publish."
+            } else {
+                qrUploadStatus = "Could not process selected image. Choose a PNG or JPG QR screenshot."
+            }
+        }
+    }
+
+    val liveUpiQr = remember(upiVpa, merchantName) {
+        val pa = upiVpa.trim()
+        if (pa.isNotBlank()) {
+            val pn = Uri.encode(merchantName.trim().ifBlank { "ZERONE Tech" })
+            QrCodeMatrix.encode("upi://pay?pa=${Uri.encode(pa)}&pn=$pn&cu=INR")
+        } else null
+    }
+    val uploadedQrBitmap = remember(upiQrImageDataUrl) {
+        decodeQrDataUrlToImageBitmap(upiQrImageDataUrl)
+    }
 
     val adminUrl = if (webPanelState.isRunning && webPanelState.url.isNotBlank()) "${webPanelState.url}/admin" else ""
     val adminQr = remember(adminUrl) { if (adminUrl.isNotBlank()) QrCodeMatrix.encode(adminUrl) else null }
@@ -1077,12 +1111,118 @@ private fun AdminGatewaysAndWebTab(
                         value = upiVpa,
                         onValueChange = { upiVpa = it },
                         label = { Text("Zero-Fee Direct UPI ID (e.g. zeronetech@okicici)") },
-                        supportingText = { Text("0% transaction fee — generates scannable UPI QR & GPay/PhonePe intent.") },
+                        supportingText = { Text("0% transaction fee — auto-generates scannable UPI QR on Web & Android.") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("admin_upi_vpa_input")
                     )
+
+                    // Live UPI QR Preview & Custom QR Picture Upload
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Client UPI QR Code (Auto-Generated & Custom Picture)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        qrPhotoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("admin_upload_upi_qr_button")
+                                ) {
+                                    Text("Upload UPI QR Picture")
+                                }
+                                if (upiQrImageDataUrl.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            upiQrImageDataUrl = ""
+                                            qrUploadStatus = "Uploaded QR cleared. Tap Save to apply."
+                                        },
+                                        modifier = Modifier.testTag("admin_remove_upi_qr_button")
+                                    ) {
+                                        Text("Remove")
+                                    }
+                                }
+                            }
+                            if (!qrUploadStatus.isNullOrBlank()) {
+                                Text(
+                                    text = qrUploadStatus!!,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (uploadedQrBitmap != null || liveUpiQr != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (uploadedQrBitmap != null) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = Color.White,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                            ) {
+                                                Image(
+                                                    bitmap = uploadedQrBitmap,
+                                                    contentDescription = "Uploaded Merchant UPI QR",
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier
+                                                        .padding(8.dp)
+                                                        .size(124.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = "Uploaded QR",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (liveUpiQr != null) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = Color.White,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                            ) {
+                                                QrMatrixCanvas(
+                                                    matrix = liveUpiQr,
+                                                    modifier = Modifier
+                                                        .padding(8.dp)
+                                                        .size(124.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = "Auto UPI QR",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     OutlinedTextField(
                         value = supportEmail,
@@ -1115,6 +1255,7 @@ private fun AdminGatewaysAndWebTab(
                                 cfg.copy(
                                     merchantName = merchantName,
                                     upiVpa = upiVpa,
+                                    upiQrImageDataUrl = upiQrImageDataUrl,
                                     supportEmail = supportEmail,
                                     upiEnabled = upiEnabled,
                                     razorpayEnabled = razorpayEnabled,
@@ -1122,6 +1263,7 @@ private fun AdminGatewaysAndWebTab(
                                     payuTestMode = payuTestMode
                                 )
                             )
+                            qrUploadStatus = null
                         },
                         modifier = Modifier
                             .fillMaxWidth()

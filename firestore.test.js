@@ -386,3 +386,166 @@ test("User Groups are Admin-managed and Cloud Schedules are strictly owner-isola
   );
 });
 
+test("BillingConfig validates raster UPI QR image data URL and rejects SVG/script payloads", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const ts = new Date(Date.now() - 2000);
+  const baseBilling = {
+    merchantName: "ZERONE Tech",
+    upiVpa: "zeronetech@upi",
+    upiEnabled: true,
+    razorpayEnabled: false,
+    payuEnabled: true,
+    payuTestMode: true,
+    supportEmail: "support@zeronetech.in",
+    trialDays: 7,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  await assertSucceeds(
+    adminDb.collection("app_config").doc("billing").set({
+      ...baseBilling,
+      upiQrImageDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    })
+  );
+
+  // SVG data URLs must be rejected to prevent XSS
+  await assertFails(
+    adminDb.collection("app_config").doc("billing").set({
+      ...baseBilling,
+      upiQrImageDataUrl: "data:image/svg+xml;base64,PHN2Zy8+",
+    })
+  );
+});
+
+test("Private Telegram config and synced workspace subcollections are strictly owner-isolated", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+  const ts = new Date(Date.now() - 2000);
+
+  // Owner can save and read private Telegram bot config
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("private_cloud_config").doc("telegram").set({
+      botToken: "123456789:ABCDEF1234567890abcdef1234567890",
+      defaultChatId: "-1001234567890",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("private_cloud_config").doc("telegram").get()
+  );
+
+  // Neither another user nor Admin can read Alice's private Telegram Bot Token from client rules
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("private_cloud_config").doc("telegram").get()
+  );
+  await assertFails(
+    adminDb.collection("users").doc(ALICE_UID).collection("private_cloud_config").doc("telegram").get()
+  );
+
+  // Extended CloudSchedule with Calendar Date, Label, Poll options, and WEEKS interval
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("cloud_schedules").doc("sch_99").set({
+      userId: ALICE_UID,
+      localId: 99,
+      title: "Monthly Review Poll",
+      message: "Select preferred slot",
+      scheduleType: "POLL",
+      label: "Management",
+      scheduleDateIso: "2026-12-20",
+      chatIdOverride: "-1001234567890",
+      intervalValue: 1,
+      intervalUnit: "WEEKS",
+      startHour: 10,
+      startMinute: 30,
+      activeDaysCsv: "1,3,5",
+      parseMode: "MarkdownV2",
+      silentNotification: false,
+      autoPin: true,
+      deletePreviousMessage: false,
+      actionButtonsSerialized: "",
+      pollOptionsSerialized: "10 AM|2 PM|4 PM",
+      pollIsAnonymous: true,
+      pollAllowsMultipleAnswers: false,
+      enabled: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Synced workspace collections: groups, templates, holidays, team members, logs
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("cloud_groups").doc("grp_1").set({
+      userId: ALICE_UID,
+      name: "Sales Group",
+      chatId: "-100999888777",
+      targetType: "GROUP",
+      topicId: 0,
+      topicName: "",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("cloud_templates").doc("tpl_1").set({
+      userId: ALICE_UID,
+      name: "Morning Standup",
+      category: "Operations",
+      body: "Good morning team! Date: {{date}}",
+      parseMode: "HTML",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("cloud_holidays").doc("hol_2026_12_25").set({
+      userId: ALICE_UID,
+      dateIso: "2026-12-25",
+      label: "Christmas",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("cloud_team_members").doc("mem_1").set({
+      userId: ALICE_UID,
+      name: "Ravi Kumar",
+      username: "ravikumar",
+      telegramUserId: "99887766",
+      department: "Sales",
+      isActive: true,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("cloud_logs").doc("log_1").set({
+      userId: ALICE_UID,
+      scheduleTitle: "Daily Standup",
+      chatId: "-1001234567890",
+      messagePreview: "Good morning team!",
+      status: "SENT",
+      detail: "Delivered via Cloud",
+      timestampMs: Date.now(),
+      createdAt: ts,
+    })
+  );
+
+  // Bob is denied access to all of Alice's workspace subcollections
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("cloud_groups").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("cloud_templates").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("cloud_holidays").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("cloud_team_members").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("cloud_logs").get());
+});
+
+

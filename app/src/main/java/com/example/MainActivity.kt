@@ -215,7 +215,7 @@ private fun AuthenticatedTelePulseApp(
         }
     }
     LaunchedEffect(firebaseUser.uid) {
-        viewModel.syncSchedulesFromCloud(showToast = false)
+        viewModel.startRealtimeCloudSync(firebaseUser.uid)
     }
 
     fun requestNewSchedule(draft: ScheduleDraft) {
@@ -243,6 +243,7 @@ private fun AuthenticatedTelePulseApp(
             scope = scope,
             onBeforeSignOut = {
                 subscriptionViewModel.cancelStreamsForSignOut()
+                viewModel.stopRealtimeCloudSync()
                 viewModel.stopWebPanel()
             }
         )

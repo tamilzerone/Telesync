@@ -24,6 +24,22 @@ The script automatically enables the Google Cloud APIs, generates and stores sec
 
 ## Manual Step-by-Step Alternative
 
+## Fast Track: One-Command Deploy (Recommended — Google Cloud Shell)
+No local software installation required:
+1. Export this project as a ZIP (or push to GitHub) from AI Studio.
+2. Open **[Google Cloud Shell](https://shell.cloud.google.com)** in your browser and upload/clone the project.
+3. Run one command:
+
+```bash
+bash cloud-deploy/deploy.sh
+```
+
+The script automatically enables the Google Cloud APIs, generates and stores secrets in **Secret Manager**, deploys both `/` (Client Web Panel) and `/admin` (Admin Portal) to **Cloud Run (`asia-south1`)**, configures the **1-minute Cloud Scheduler** job for 24/7 TeleSchedule delivery, and prints your live HTTPS URLs.
+
+---
+
+## Manual Step-by-Step Alternative
+
 ## Step 1: Prerequisites (One-Time)
 1. Export this project as a ZIP (or push to GitHub) from AI Studio and open a terminal inside `cloud-deploy/`.
 2. Install the [Google Cloud CLI (`gcloud`)](https://cloud.google.com/sdk/docs/install) and [Firebase CLI (`firebase`)](https://firebase.google.com/docs/cli).

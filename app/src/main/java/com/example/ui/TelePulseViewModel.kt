@@ -34,12 +34,14 @@ import com.example.worker.ScheduleWorkTelemetry
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -168,6 +170,9 @@ class TelePulseViewModel(private val container: AppContainer) : ViewModel() {
     private val botActionFlow = MutableStateFlow(BotActionState())
     private val opsActionFlow = MutableStateFlow(OfficeOpsActionState())
     private val broadcastUiFlow = MutableStateFlow(BroadcastUiState())
+
+    private var realtimeCloudSyncJob: Job? = null
+    private val knownCloudSyncedLocalIds = mutableSetOf<Long>()
 
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 6)
     val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
@@ -351,11 +356,16 @@ class TelePulseViewModel(private val container: AppContainer) : ViewModel() {
             val cleanToken = ScheduleUtils.sanitizeBotToken(token)
             val cleanChatId = ScheduleUtils.sanitizeChatId(defaultChatId)
             botConfigStore.saveCredentials(cleanToken, cleanChatId)
+            Firebase.auth.currentUser?.uid?.let { uid ->
+                if (cleanToken.isNotBlank()) {
+                    container.subscriptionRepository.saveCloudTelegramConfig(uid, cleanToken, cleanChatId)
+                }
+            }
             botActionFlow.value = botActionFlow.value.copy(
-                statusBanner = "Credentials saved privately on this device.",
+                statusBanner = "Credentials saved privately on device & synced to your Cloud account.",
                 isStatusError = false
             )
-            _snackbarEvents.tryEmit("Bot credentials saved")
+            _snackbarEvents.tryEmit("Bot credentials saved & synced")
         }
     }
 
@@ -645,7 +655,10 @@ class TelePulseViewModel(private val container: AppContainer) : ViewModel() {
                 isActive = true
             )
             if (id != null && id > 0L) teamMemberDao.update(entity) else teamMemberDao.insert(entity)
-            _snackbarEvents.tryEmit("Saved ${entity.name} to Team Roster")
+            Firebase.auth.currentUser?.uid?.let { uid ->
+                container.subscriptionRepository.upsertCloudTeamMember(uid, entity)
+            }
+            _snackbarEvents.tryEmit("Saved ${entity.name} to Team Roster & synced")
         }
     }
 
@@ -655,13 +668,15 @@ class TelePulseViewModel(private val container: AppContainer) : ViewModel() {
             var added = 0
             for (indiv in individuals) {
                 if (teamMemberDao.findByTelegramUserId(indiv.chatId.trim()) == null) {
-                    teamMemberDao.insert(
-                        TeamMemberEntity(
-                            name = indiv.name,
-                            telegramUserId = indiv.chatId.trim(),
-                            department = "Office"
-                        )
+                    val member = TeamMemberEntity(
+                        name = indiv.name,
+                        telegramUserId = indiv.chatId.trim(),
+                        department = "Office"
                     )
+                    teamMemberDao.insert(member)
+                    Firebase.auth.currentUser?.uid?.let { uid ->
+                        container.subscriptionRepository.upsertCloudTeamMember(uid, member)
+                    }
                     added++
                 }
             }
@@ -673,12 +688,20 @@ class TelePulseViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun toggleTeamMemberActive(member: TeamMemberEntity, active: Boolean) {
-        viewModelScope.launch { teamMemberDao.setActive(member.id, active) }
+        viewModelScope.launch {
+            teamMemberDao.setActive(member.id, active)
+            Firebase.auth.currentUser?.uid?.let { uid ->
+                container.subscriptionRepository.upsertCloudTeamMember(uid, member.copy(isActive = active))
+            }
+        }
     }
 
     fun deleteTeamMember(member: TeamMemberEntity) {
         viewModelScope.launch {
             teamMemberDao.deleteById(member.id)
+            Firebase.auth.currentUser?.uid?.let { uid ->
+                container.subscriptionRepository.deleteCloudTeamMember(uid, member.telegramUserId)
+            }
             _snackbarEvents.tryEmit("Removed ${member.name} from roster")
         }
     }
@@ -835,70 +858,262 @@ class TelePulseViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * Bidirectional Cloud TeleSchedule sync:
-     * 1. Pulls cloud schedules from `/users/{uid}/cloud_schedules` that are missing locally.
-     * 2. Pushes local schedules that aren't backed up to cloud yet.
+     * Starts real-time Firestore listener + initial bidirectional workspace sync for the signed-in Google user
+     * so changes made on the Cloud Web Panel appear immediately in the Android app (and vice versa).
+     */
+    fun startRealtimeCloudSync(uid: String) {
+        if (uid.isBlank()) return
+        realtimeCloudSyncJob?.cancel()
+        knownCloudSyncedLocalIds.clear()
+        realtimeCloudSyncJob = viewModelScope.launch {
+            syncWorkspaceWithCloud(uid, showToast = false)
+            container.subscriptionRepository.observeCloudSchedules(uid)
+                .catch { /* keep existing local state on transient offline errors */ }
+                .collect { cloudList ->
+                    reconcileCloudSchedulesIntoLocal(uid, cloudList, pushMissingLocals = false)
+                }
+        }
+    }
+
+    fun stopRealtimeCloudSync() {
+        realtimeCloudSyncJob?.cancel()
+        realtimeCloudSyncJob = null
+        knownCloudSyncedLocalIds.clear()
+    }
+
+    /**
+     * Manual or sign-in full bidirectional Cloud Sync (Schedules + Bot Config + Groups + Templates + Holidays + Roster).
      */
     fun syncSchedulesFromCloud(showToast: Boolean = false) {
         viewModelScope.launch {
             val uid = Firebase.auth.currentUser?.uid ?: return@launch
-            val sub = container.subscriptionRepository.getUserSubscriptionSnapshot(uid)
-            if (sub != null && !sub.cloudSyncEnabled) {
-                if (showToast) {
-                    _snackbarEvents.tryEmit("Cloud Schedule Sync is disabled for your User Group.")
-                }
-                return@launch
-            }
-            val config = botConfigStore.getConfig()
-            val cloudList = container.subscriptionRepository.getAllCloudSchedulesSnapshot(uid)
-            val localList = scheduleDao.getAllSnapshot()
-            val localById = localList.associateBy { it.id }
-            val localByKey = localList.associateBy { "${it.title.trim().lowercase()}|${it.startHour}|${it.startMinute}" }
+            syncWorkspaceWithCloud(uid, showToast = showToast)
+        }
+    }
 
-            var pulled = 0
-            for (c in cloudList) {
-                val match = localById[c.localId]
-                    ?: localByKey["${c.title.trim().lowercase()}|${c.startHour}|${c.startMinute}"]
-                if (match == null) {
-                    val entity = ReminderScheduleEntity(
+    private suspend fun syncWorkspaceWithCloud(uid: String, showToast: Boolean) {
+        val sub = container.subscriptionRepository.getUserSubscriptionSnapshot(uid)
+        if (sub != null && !sub.cloudSyncEnabled) {
+            if (showToast) {
+                _snackbarEvents.tryEmit("Cloud Schedule Sync is disabled for your User Group.")
+            }
+            return
+        }
+
+        // 1. Sync Telegram Bot Config (push local if cloud empty; pull cloud if local empty)
+        val localBot = botConfigStore.getConfig()
+        val cloudBot = container.subscriptionRepository.getCloudTelegramConfig(uid)
+        if (localBot.botToken.isBlank() && !cloudBot?.botToken.isNullOrBlank()) {
+            botConfigStore.saveCredentials(cloudBot!!.botToken, cloudBot.defaultChatId)
+        } else if (localBot.botToken.isNotBlank() && cloudBot?.botToken.isNullOrBlank()) {
+            container.subscriptionRepository.saveCloudTelegramConfig(uid, localBot.botToken, localBot.defaultChatId)
+        }
+
+        // 2. Sync Saved Groups / Recipients
+        val cloudGroups = container.subscriptionRepository.getAllCloudGroupsSnapshot(uid)
+        val localGroups = groupDao.getAllSnapshot()
+        val localGroupChatIds = localGroups.map { it.chatId.trim() }.toSet()
+        for (cg in cloudGroups) {
+            if (cg.chatId.isNotBlank() && cg.chatId.trim() !in localGroupChatIds) {
+                groupDao.insert(
+                    TelegramGroupEntity(
+                        name = cg.name,
+                        chatId = cg.chatId.trim(),
+                        targetType = cg.targetType,
+                        topicId = cg.topicId.takeIf { it > 0 },
+                        topicName = cg.topicName
+                    )
+                )
+            }
+        }
+        val cloudGroupChatIds = cloudGroups.map { it.chatId.trim() }.toSet()
+        for (lg in localGroups) {
+            if (lg.chatId.isNotBlank() && lg.chatId.trim() !in cloudGroupChatIds) {
+                container.subscriptionRepository.upsertCloudGroup(uid, lg)
+            }
+        }
+
+        // 3. Sync Message Templates
+        val cloudTemplates = container.subscriptionRepository.getAllCloudTemplatesSnapshot(uid)
+        val localTemplates = templateDao.getAllSnapshot()
+        val localTemplateNames = localTemplates.map { it.name.trim().lowercase() }.toSet()
+        for (ct in cloudTemplates) {
+            if (ct.name.isNotBlank() && ct.name.trim().lowercase() !in localTemplateNames) {
+                templateDao.insert(
+                    MessageTemplateEntity(
+                        name = ct.name,
+                        category = ct.category,
+                        body = ct.body,
+                        parseMode = ct.parseMode
+                    )
+                )
+            }
+        }
+        val cloudTemplateNames = cloudTemplates.map { it.name.trim().lowercase() }.toSet()
+        for (lt in localTemplates) {
+            if (lt.name.isNotBlank() && lt.name.trim().lowercase() !in cloudTemplateNames) {
+                container.subscriptionRepository.upsertCloudTemplate(uid, lt)
+            }
+        }
+
+        // 4. Sync Company Holidays
+        val cloudHolidays = container.subscriptionRepository.getAllCloudHolidaysSnapshot(uid)
+        val localHolidays = holidayDao.getAllSnapshot()
+        val localHolidayDates = localHolidays.map { it.dateIso.trim() }.toSet()
+        for (ch in cloudHolidays) {
+            if (ch.dateIso.isNotBlank() && ch.dateIso.trim() !in localHolidayDates) {
+                holidayDao.insert(HolidayDateEntity(dateIso = ch.dateIso.trim(), label = ch.label))
+            }
+        }
+        val cloudHolidayDates = cloudHolidays.map { it.dateIso.trim() }.toSet()
+        for (lh in localHolidays) {
+            if (lh.dateIso.isNotBlank() && lh.dateIso.trim() !in cloudHolidayDates) {
+                container.subscriptionRepository.upsertCloudHoliday(uid, lh)
+            }
+        }
+
+        // 5. Sync Team Roster
+        val cloudMembers = container.subscriptionRepository.getAllCloudTeamMembersSnapshot(uid)
+        val localMembers = teamMemberDao.getAllSnapshot()
+        val localMemberIds = localMembers.map { it.telegramUserId.trim() }.toSet()
+        for (cm in cloudMembers) {
+            if (cm.telegramUserId.isNotBlank() && cm.telegramUserId.trim() !in localMemberIds) {
+                teamMemberDao.insert(
+                    TeamMemberEntity(
+                        name = cm.name,
+                        telegramUserId = cm.telegramUserId.trim(),
+                        username = cm.username,
+                        department = cm.department,
+                        isActive = cm.isActive
+                    )
+                )
+            }
+        }
+        val cloudMemberIds = cloudMembers.map { it.telegramUserId.trim() }.toSet()
+        for (lm in localMembers) {
+            if (lm.telegramUserId.isNotBlank() && lm.telegramUserId.trim() !in cloudMemberIds) {
+                container.subscriptionRepository.upsertCloudTeamMember(uid, lm)
+            }
+        }
+
+        // 6. Bidirectional Schedules Sync
+        val cloudList = container.subscriptionRepository.getAllCloudSchedulesSnapshot(uid)
+        val (pulled, pushed) = reconcileCloudSchedulesIntoLocal(uid, cloudList, pushMissingLocals = true)
+        if (showToast || pulled > 0) {
+            _snackbarEvents.tryEmit("Cloud Sync complete ($pulled updated from Web, $pushed backed up)")
+        }
+    }
+
+    private suspend fun reconcileCloudSchedulesIntoLocal(
+        uid: String,
+        cloudList: List<com.example.data.cloud.CloudScheduleRecord>,
+        pushMissingLocals: Boolean
+    ): Pair<Int, Int> {
+        val config = botConfigStore.getConfig()
+        val localList = scheduleDao.getAllSnapshot()
+        val localById = localList.associateBy { it.id }
+        val localByKey = localList.associateBy { "${it.title.trim().lowercase()}|${it.startHour}|${it.startMinute}" }
+
+        var pulled = 0
+        val currentCloudLocalIds = mutableSetOf<Long>()
+
+        for (c in cloudList) {
+            val match = localById[c.localId]
+                ?: localByKey["${c.title.trim().lowercase()}|${c.startHour}|${c.startMinute}"]
+            val safeIntervalUnit = c.intervalUnit.uppercase().takeIf { it in listOf("MINUTES", "HOURS", "DAYS") } ?: "DAYS"
+            val safeParseMode = c.parseMode.uppercase().takeIf { it in listOf("NONE", "HTML", "MARKDOWN_V2") } ?: "NONE"
+            val normalizedPoll = c.pollOptionsSerialized.replace("|", "||")
+
+            if (match == null) {
+                val entity = ReminderScheduleEntity(
+                    title = c.title,
+                    message = c.message,
+                    scheduleType = c.scheduleType,
+                    chatIdOverride = c.chatIdOverride,
+                    intervalValue = c.intervalValue.coerceAtLeast(1L),
+                    intervalUnit = safeIntervalUnit,
+                    startHour = c.startHour.coerceIn(0, 23),
+                    startMinute = c.startMinute.coerceIn(0, 59),
+                    activeDaysCsv = c.activeDaysCsv,
+                    parseMode = safeParseMode,
+                    silentNotification = c.silentNotification,
+                    autoPin = c.autoPin,
+                    deletePreviousMessage = c.deletePreviousMessage,
+                    actionButtonsSerialized = c.actionButtonsSerialized,
+                    pollOptionsSerialized = normalizedPoll.ifBlank { "In Office||Work From Home||On Leave" },
+                    pollIsAnonymous = c.pollIsAnonymous,
+                    pollAllowsMultipleAnswers = c.pollAllowsMultipleAnswers,
+                    isEnabled = c.enabled
+                )
+                val insertedId = scheduleDao.insert(entity)
+                currentCloudLocalIds.add(insertedId)
+                scheduler.syncSchedule(entity.copy(id = insertedId), isGlobalPaused = config.isSchedulerPaused)
+                pulled++
+            } else {
+                currentCloudLocalIds.add(match.id)
+                val changed = match.title != c.title ||
+                    match.message != c.message ||
+                    match.isEnabled != c.enabled ||
+                    match.startHour != c.startHour.coerceIn(0, 23) ||
+                    match.startMinute != c.startMinute.coerceIn(0, 59) ||
+                    match.chatIdOverride != c.chatIdOverride ||
+                    match.activeDaysCsv != c.activeDaysCsv ||
+                    match.silentNotification != c.silentNotification ||
+                    match.autoPin != c.autoPin ||
+                    match.actionButtonsSerialized != c.actionButtonsSerialized
+                if (changed) {
+                    val updated = match.copy(
                         title = c.title,
                         message = c.message,
                         scheduleType = c.scheduleType,
                         chatIdOverride = c.chatIdOverride,
                         intervalValue = c.intervalValue.coerceAtLeast(1L),
-                        intervalUnit = c.intervalUnit,
+                        intervalUnit = safeIntervalUnit,
                         startHour = c.startHour.coerceIn(0, 23),
                         startMinute = c.startMinute.coerceIn(0, 59),
                         activeDaysCsv = c.activeDaysCsv,
-                        parseMode = c.parseMode,
+                        parseMode = safeParseMode,
                         silentNotification = c.silentNotification,
                         autoPin = c.autoPin,
                         deletePreviousMessage = c.deletePreviousMessage,
                         actionButtonsSerialized = c.actionButtonsSerialized,
                         isEnabled = c.enabled
                     )
-                    val insertedId = scheduleDao.insert(entity)
-                    scheduler.syncSchedule(entity.copy(id = insertedId), isGlobalPaused = config.isSchedulerPaused)
+                    scheduleDao.update(updated)
+                    scheduler.syncSchedule(updated, isGlobalPaused = config.isSchedulerPaused)
                     pulled++
                 }
             }
+        }
 
+        // Remove local schedules that were previously synced from cloud and deleted on the Web Panel
+        if (!pushMissingLocals && knownCloudSyncedLocalIds.isNotEmpty()) {
+            val deletedOnWeb = knownCloudSyncedLocalIds - currentCloudLocalIds
+            for (removedId in deletedOnWeb) {
+                scheduler.cancelSchedule(removedId)
+                scheduleDao.deleteById(removedId)
+            }
+        }
+
+        var pushed = 0
+        if (pushMissingLocals) {
             val cloudLocalIds = cloudList.map { it.localId }.toSet()
-            var pushed = 0
             for (local in localList) {
-                if (local.id !in cloudLocalIds) {
+                if (local.id !in cloudLocalIds && local.id !in currentCloudLocalIds) {
                     container.subscriptionRepository.upsertCloudSchedule(uid, local)
+                    currentCloudLocalIds.add(local.id)
                     pushed++
                 }
             }
-
-            if (pulled > 0) {
-                TelePulseWidgetProvider.requestUpdate(appContext)
-            }
-            if (showToast || pulled > 0) {
-                _snackbarEvents.tryEmit("Cloud TeleSchedule synced ($pulled restored, $pushed backed up)")
-            }
         }
+
+        knownCloudSyncedLocalIds.clear()
+        knownCloudSyncedLocalIds.addAll(currentCloudLocalIds)
+
+        if (pulled > 0) {
+            TelePulseWidgetProvider.requestUpdate(appContext)
+        }
+        return pulled to pushed
     }
 
     fun triggerNow(schedule: ReminderScheduleEntity) {
@@ -936,7 +1151,10 @@ class TelePulseViewModel(private val container: AppContainer) : ViewModel() {
                 topicName = cleanTopicName
             )
             if (id != null && id > 0L) groupDao.update(entity) else groupDao.insert(entity)
-            _snackbarEvents.tryEmit("Saved \"${entity.name}\" to Recipients Directory")
+            Firebase.auth.currentUser?.uid?.let { uid ->
+                container.subscriptionRepository.upsertCloudGroup(uid, entity)
+            }
+            _snackbarEvents.tryEmit("Saved \"${entity.name}\" to Recipients Directory & synced")
         }
     }
 
@@ -948,6 +1166,9 @@ class TelePulseViewModel(private val container: AppContainer) : ViewModel() {
     fun deleteRecipient(group: TelegramGroupEntity) {
         viewModelScope.launch {
             groupDao.deleteById(group.id)
+            Firebase.auth.currentUser?.uid?.let { uid ->
+                container.subscriptionRepository.deleteCloudGroup(uid, group.chatId)
+            }
             _snackbarEvents.tryEmit("Removed \"${group.name}\"")
         }
     }
@@ -968,13 +1189,19 @@ class TelePulseViewModel(private val container: AppContainer) : ViewModel() {
                 parseMode = parseMode.name
             )
             if (id != null && id > 0L) templateDao.update(entity) else templateDao.insert(entity)
-            _snackbarEvents.tryEmit("Saved template \"${entity.name}\"")
+            Firebase.auth.currentUser?.uid?.let { uid ->
+                container.subscriptionRepository.upsertCloudTemplate(uid, entity)
+            }
+            _snackbarEvents.tryEmit("Saved template \"${entity.name}\" & synced")
         }
     }
 
     fun deleteTemplate(template: MessageTemplateEntity) {
         viewModelScope.launch {
             templateDao.deleteById(template.id)
+            Firebase.auth.currentUser?.uid?.let { uid ->
+                container.subscriptionRepository.deleteCloudTemplate(uid, template.name)
+            }
             _snackbarEvents.tryEmit("Deleted template \"${template.name}\"")
         }
     }
@@ -983,16 +1210,23 @@ class TelePulseViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val cleanLabel = label.trim().ifBlank { "Company Holiday" }
             val existing = holidayDao.findByDate(dateIso)
-            if (existing != null) holidayDao.insert(existing.copy(label = cleanLabel))
-            else holidayDao.insert(HolidayDateEntity(dateIso = dateIso, label = cleanLabel))
+            val saved = if (existing != null) existing.copy(label = cleanLabel)
+            else HolidayDateEntity(dateIso = dateIso, label = cleanLabel)
+            holidayDao.insert(saved)
+            Firebase.auth.currentUser?.uid?.let { uid ->
+                container.subscriptionRepository.upsertCloudHoliday(uid, saved)
+            }
             TelePulseWidgetProvider.requestUpdate(appContext)
-            _snackbarEvents.tryEmit("Added holiday: $cleanLabel ($dateIso)")
+            _snackbarEvents.tryEmit("Added holiday: $cleanLabel ($dateIso) & synced")
         }
     }
 
     fun deleteHoliday(holiday: HolidayDateEntity) {
         viewModelScope.launch {
             holidayDao.deleteById(holiday.id)
+            Firebase.auth.currentUser?.uid?.let { uid ->
+                container.subscriptionRepository.deleteCloudHoliday(uid, holiday.dateIso)
+            }
             TelePulseWidgetProvider.requestUpdate(appContext)
             _snackbarEvents.tryEmit("Removed holiday ${holiday.label}")
         }

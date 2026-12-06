@@ -89,18 +89,79 @@ service cloud.firestore {
         data.message is string && data.message.size() >= 1 && data.message.size() <= 4096 &&
         data.scheduleType is string && data.scheduleType.size() >= 1 && data.scheduleType.size() <= 40 &&
         (!('chatIdOverride' in data) || (data.chatIdOverride is string && data.chatIdOverride.size() <= 64)) &&
+        (!('scheduleDateIso' in data) || (data.scheduleDateIso is string && data.scheduleDateIso.size() <= 16)) &&
+        (!('label' in data) || (data.label is string && data.label.size() <= 48)) &&
         data.intervalValue is int && data.intervalValue >= 1 && data.intervalValue <= 3650 &&
-        data.intervalUnit is string && data.intervalUnit in ['MINUTES', 'HOURS', 'DAYS'] &&
+        data.intervalUnit is string && data.intervalUnit in ['MINUTES', 'HOURS', 'DAYS', 'WEEKS'] &&
         data.startHour is int && data.startHour >= 0 && data.startHour <= 23 &&
         data.startMinute is int && data.startMinute >= 0 && data.startMinute <= 59 &&
         data.activeDaysCsv is string && data.activeDaysCsv.size() <= 32 &&
-        data.parseMode is string && data.parseMode in ['NONE', 'HTML', 'MARKDOWN_V2'] &&
+        data.parseMode is string && data.parseMode in ['NONE', 'HTML', 'MARKDOWN_V2', 'Markdown', 'MarkdownV2'] &&
         data.silentNotification is bool &&
         data.autoPin is bool &&
         data.deletePreviousMessage is bool &&
         (!('actionButtonsSerialized' in data) || (data.actionButtonsSerialized is string && data.actionButtonsSerialized.size() <= 512)) &&
+        (!('pollOptionsSerialized' in data) || (data.pollOptionsSerialized is string && data.pollOptionsSerialized.size() <= 1024)) &&
+        (!('pollIsAnonymous' in data) || data.pollIsAnonymous is bool) &&
+        (!('pollAllowsMultipleAnswers' in data) || data.pollAllowsMultipleAnswers is bool) &&
+        (!('lastCloudRunMinuteKey' in data) || (data.lastCloudRunMinuteKey is string && data.lastCloudRunMinuteKey.size() <= 32)) &&
+        (!('lastCloudRunStatus' in data) || (data.lastCloudRunStatus is string && data.lastCloudRunStatus.size() <= 160)) &&
+        (!('lastCloudRunAt' in data) || (data.lastCloudRunAt is timestamp && data.lastCloudRunAt <= request.time)) &&
         data.enabled is bool &&
         data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudGroup(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.chatId is string && data.chatId.size() >= 1 && data.chatId.size() <= 64 &&
+        data.targetType is string && data.targetType in ['GROUP', 'INDIVIDUAL'] &&
+        (!('topicId' in data) || (data.topicId is int && data.topicId >= 0)) &&
+        (!('topicName' in data) || (data.topicName is string && data.topicName.size() <= 80)) &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudTemplate(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.category is string && data.category.size() <= 48 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 4096 &&
+        data.parseMode is string && data.parseMode in ['NONE', 'HTML', 'MARKDOWN_V2', 'Markdown', 'MarkdownV2'] &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudHoliday(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.dateIso is string && data.dateIso.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 100 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudTeamMember(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.telegramUserId is string && data.telegramUserId.size() >= 1 && data.telegramUserId.size() <= 64 &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 64)) &&
+        (!('department' in data) || (data.department is string && data.department.size() <= 64)) &&
+        data.isActive is bool &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudDeliveryLog(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.scheduleTitle is string && data.scheduleTitle.size() >= 1 && data.scheduleTitle.size() <= 160 &&
+        data.chatId is string && data.chatId.size() <= 64 &&
+        data.messagePreview is string && data.messagePreview.size() <= 300 &&
+        data.status is string && data.status in ['SENT', 'FAILED', 'SKIPPED'] &&
+        data.detail is string && data.detail.size() <= 300 &&
+        data.timestampMs is int && data.timestampMs >= 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidPrivateTelegramConfig(data) {
+      return data.botToken is string && data.botToken.size() <= 128 &&
+        (!('defaultChatId' in data) || (data.defaultChatId is string && data.defaultChatId.size() <= 64)) &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -143,6 +204,11 @@ service cloud.firestore {
     function isValidBillingConfig(data) {
       return data.merchantName is string && data.merchantName.size() >= 1 && data.merchantName.size() <= 100 &&
         data.upiVpa is string && data.upiVpa.size() <= 120 &&
+        (!('upiQrImageDataUrl' in data) || (
+          data.upiQrImageDataUrl is string &&
+          data.upiQrImageDataUrl.size() <= 450000 &&
+          (data.upiQrImageDataUrl == '' || data.upiQrImageDataUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$'))
+        )) &&
         data.upiEnabled is bool &&
         data.razorpayEnabled is bool &&
         data.payuEnabled is bool &&
@@ -234,6 +300,20 @@ service cloud.firestore {
 
       allow delete: if isAdmin() && isValidId(userId);
 
+      // Strictly owner-only Telegram bot token & default chat ID synced between Android & Web
+      match /private_cloud_config/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && docId == 'telegram' && request.auth.uid == userId;
+        allow list: if false;
+        allow create, update: if isSignedIn() &&
+          isValidId(userId) &&
+          docId == 'telegram' &&
+          request.auth.uid == userId &&
+          incoming().keys().hasAll(['botToken', 'updatedAt']) &&
+          incoming().keys().hasOnly(['botToken', 'defaultChatId', 'updatedAt']) &&
+          isValidPrivateTelegramConfig(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && docId == 'telegram' && request.auth.uid == userId;
+      }
+
       // Cloud-synced TeleSchedule schedules per subscriber
       match /cloud_schedules/{scheduleId} {
         allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
@@ -251,9 +331,12 @@ service cloud.firestore {
           ]) &&
           incoming().keys().hasOnly([
             'userId', 'localId', 'title', 'message', 'scheduleType',
-            'chatIdOverride', 'intervalValue', 'intervalUnit', 'startHour',
-            'startMinute', 'activeDaysCsv', 'parseMode', 'silentNotification',
+            'chatIdOverride', 'scheduleDateIso', 'label',
+            'intervalValue', 'intervalUnit', 'startHour', 'startMinute',
+            'activeDaysCsv', 'parseMode', 'silentNotification',
             'autoPin', 'deletePreviousMessage', 'actionButtonsSerialized',
+            'pollOptionsSerialized', 'pollIsAnonymous', 'pollAllowsMultipleAnswers',
+            'lastCloudRunMinuteKey', 'lastCloudRunStatus', 'lastCloudRunAt',
             'enabled', 'createdAt', 'updatedAt'
           ]) &&
           isValidCloudSchedule(incoming());
@@ -266,14 +349,88 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().keys().hasOnly([
             'userId', 'localId', 'title', 'message', 'scheduleType',
-            'chatIdOverride', 'intervalValue', 'intervalUnit', 'startHour',
-            'startMinute', 'activeDaysCsv', 'parseMode', 'silentNotification',
+            'chatIdOverride', 'scheduleDateIso', 'label',
+            'intervalValue', 'intervalUnit', 'startHour', 'startMinute',
+            'activeDaysCsv', 'parseMode', 'silentNotification',
             'autoPin', 'deletePreviousMessage', 'actionButtonsSerialized',
+            'pollOptionsSerialized', 'pollIsAnonymous', 'pollAllowsMultipleAnswers',
+            'lastCloudRunMinuteKey', 'lastCloudRunStatus', 'lastCloudRunAt',
             'enabled', 'createdAt', 'updatedAt'
           ]) &&
           isValidCloudSchedule(incoming());
 
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(scheduleId) && (request.auth.uid == userId || isAdmin());
+      }
+
+      // Synced Recipients / Groups Directory
+      match /cloud_groups/{groupId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow create, update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(groupId) &&
+          (request.auth.uid == userId || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll(['userId', 'name', 'chatId', 'targetType', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'chatId', 'targetType', 'topicId', 'topicName', 'updatedAt']) &&
+          isValidCloudGroup(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(groupId) && (request.auth.uid == userId || isAdmin());
+      }
+
+      // Synced Advanced Message Templates
+      match /cloud_templates/{templateId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow create, update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(templateId) &&
+          (request.auth.uid == userId || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll(['userId', 'name', 'category', 'body', 'parseMode', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'category', 'body', 'parseMode', 'updatedAt']) &&
+          isValidCloudTemplate(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(templateId) && (request.auth.uid == userId || isAdmin());
+      }
+
+      // Synced Company Holiday Skip Calendar
+      match /cloud_holidays/{holidayId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow create, update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(holidayId) &&
+          (request.auth.uid == userId || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll(['userId', 'dateIso', 'label', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'dateIso', 'label', 'updatedAt']) &&
+          isValidCloudHoliday(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(holidayId) && (request.auth.uid == userId || isAdmin());
+      }
+
+      // Synced Team Roster Members
+      match /cloud_team_members/{memberId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow create, update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(memberId) &&
+          (request.auth.uid == userId || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll(['userId', 'name', 'telegramUserId', 'isActive', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'telegramUserId', 'username', 'department', 'isActive', 'updatedAt']) &&
+          isValidCloudTeamMember(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(memberId) && (request.auth.uid == userId || isAdmin());
+      }
+
+      // Synced Delivery Reports & Logs
+      match /cloud_logs/{logId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(logId) &&
+          (request.auth.uid == userId || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll(['userId', 'scheduleTitle', 'chatId', 'messagePreview', 'status', 'detail', 'timestampMs', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'scheduleTitle', 'chatId', 'messagePreview', 'status', 'detail', 'timestampMs', 'createdAt']) &&
+          isValidCloudDeliveryLog(incoming());
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(logId) && (request.auth.uid == userId || isAdmin());
       }
     }
 
@@ -386,9 +543,7 @@ service cloud.firestore {
           'reviewedByEmail', 'adminRemark', 'createdAt', 'updatedAt'
         ]) &&
         (
-          // Tier 1: Admin can approve, reject, or correct orders
           isAdmin() ||
-          // Tier 2: Owner can only submit UTR/gateway reference on their own PENDING order (terminal states APPROVED/REJECTED are locked)
           (
             existing().userId == request.auth.uid &&
             existing().status == 'PENDING' &&
@@ -400,7 +555,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(orderId);
     }
 
-    // Global billing & Indian gateway public display config
+    // Global billing & Indian gateway public display config (includes optional Admin-uploaded UPI QR image)
     match /app_config/{configId} {
       allow get: if isSignedIn() && configId == 'billing';
       allow list: if false;
@@ -413,7 +568,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ]) &&
         incoming().keys().hasOnly([
-          'merchantName', 'upiVpa', 'upiEnabled', 'razorpayEnabled',
+          'merchantName', 'upiVpa', 'upiQrImageDataUrl', 'upiEnabled', 'razorpayEnabled',
           'payuEnabled', 'payuTestMode', 'supportEmail', 'trialDays',
           'createdAt', 'updatedAt'
         ]) &&
@@ -424,7 +579,7 @@ service cloud.firestore {
         isValidBillingConfig(incoming()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().keys().hasOnly([
-          'merchantName', 'upiVpa', 'upiEnabled', 'razorpayEnabled',
+          'merchantName', 'upiVpa', 'upiQrImageDataUrl', 'upiEnabled', 'razorpayEnabled',
           'payuEnabled', 'payuTestMode', 'supportEmail', 'trialDays',
           'createdAt', 'updatedAt'
         ]);

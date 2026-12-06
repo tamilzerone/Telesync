@@ -311,6 +311,10 @@
           "type": "string",
           "description": "Merchant UPI ID for 0% fee direct UPI payments."
         },
+        "upiQrImageDataUrl": {
+          "type": "string",
+          "description": "Optional Admin-uploaded Merchant UPI QR code image (validated PNG/JPEG/WebP data URL)."
+        },
         "upiEnabled": {
           "type": "boolean",
           "description": "Enable Zero-Fee Direct UPI checkout."
@@ -403,6 +407,8 @@
         "message": { "type": "string" },
         "scheduleType": { "type": "string" },
         "chatIdOverride": { "type": "string" },
+        "scheduleDateIso": { "type": "string" },
+        "label": { "type": "string" },
         "intervalValue": { "type": "integer" },
         "intervalUnit": { "type": "string" },
         "startHour": { "type": "integer" },
@@ -413,6 +419,9 @@
         "autoPin": { "type": "boolean" },
         "deletePreviousMessage": { "type": "boolean" },
         "actionButtonsSerialized": { "type": "string" },
+        "pollOptionsSerialized": { "type": "string" },
+        "pollIsAnonymous": { "type": "boolean" },
+        "pollAllowsMultipleAnswers": { "type": "boolean" },
         "enabled": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -447,9 +456,27 @@
       "schema": { "$ref": "#/entities/UserSubscription" },
       "description": "Subscriber profile, User Group assignment, and subscription entitlement synced across mobile and web."
     },
+    "/users/{userId}/private_cloud_config/{docId}": {
+      "description": "Strictly owner-only Telegram bot token and default chat ID synced between Android and Web."
+    },
     "/users/{userId}/cloud_schedules/{scheduleId}": {
       "schema": { "$ref": "#/entities/CloudSchedule" },
       "description": "Per-client TeleSchedule cloud schedules synchronized across mobile app and web panel."
+    },
+    "/users/{userId}/cloud_groups/{groupId}": {
+      "description": "Per-client saved Telegram groups, topics, and individual recipients."
+    },
+    "/users/{userId}/cloud_templates/{templateId}": {
+      "description": "Per-client saved message templates with labels and parse modes."
+    },
+    "/users/{userId}/cloud_holidays/{holidayId}": {
+      "description": "Per-client company holiday calendar dates skipped by mobile and cloud schedulers."
+    },
+    "/users/{userId}/cloud_team_members/{memberId}": {
+      "description": "Per-client team roster for report collection and missing-submission nudges."
+    },
+    "/users/{userId}/cloud_logs/{logId}": {
+      "description": "Per-client delivery reports and execution logs written by Android and 24x7 Cloud Scheduler."
     },
     "/user_groups/{groupId}": {
       "schema": { "$ref": "#/entities/UserGroup" },

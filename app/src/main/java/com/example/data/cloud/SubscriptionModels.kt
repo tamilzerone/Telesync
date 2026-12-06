@@ -148,6 +148,8 @@ data class CloudScheduleRecord(
     val title: String = "",
     val message: String = "",
     val scheduleType: String = "REMINDER",
+    val label: String = "",
+    val scheduleDateIso: String = "",
     val chatIdOverride: String = "",
     val intervalValue: Long = 1L,
     val intervalUnit: String = "DAYS",
@@ -159,8 +161,81 @@ data class CloudScheduleRecord(
     val autoPin: Boolean = false,
     val deletePreviousMessage: Boolean = false,
     val actionButtonsSerialized: String = "",
+    val pollOptionsSerialized: String = "",
+    val pollIsAnonymous: Boolean = false,
+    val pollAllowsMultipleAnswers: Boolean = false,
     val enabled: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudGroupRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    val chatId: String = "",
+    val targetType: String = "GROUP",
+    val topicId: Int = 0,
+    val topicName: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudTemplateRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    val category: String = "Office",
+    val body: String = "",
+    val parseMode: String = "NONE",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudHolidayRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val dateIso: String = "",
+    val label: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudTeamMemberRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    val telegramUserId: String = "",
+    val username: String = "",
+    val department: String = "Office",
+    val isActive: Boolean = true,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudDeliveryLogRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val scheduleTitle: String = "",
+    val chatId: String = "",
+    val messagePreview: String = "",
+    val status: String = "SENT",
+    val detail: String = "",
+    val timestampMs: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudTelegramConfig(
+    val botToken: String = "",
+    val defaultChatId: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -223,6 +298,7 @@ data class BillingConfig(
     @DocumentId val id: String = "billing",
     val merchantName: String = "ZERONE Tech",
     val upiVpa: String = "",
+    val upiQrImageDataUrl: String = "",
     val upiEnabled: Boolean = true,
     val razorpayEnabled: Boolean = false,
     val payuEnabled: Boolean = true,

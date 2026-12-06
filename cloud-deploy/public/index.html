@@ -1,435 +1,2801 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TeleSchedule Cloud — Client Web Panel</title>
   <style>
-    :root { --bg:#0b1220; --card:#121b2e; --border:#24324d; --text:#f1f5f9; --muted:#94a3b8; --primary:#2563eb; --ok:#10b981; --warn:#f59e0b; --err:#ef4444; }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
-    header { display:flex; align-items:center; justify-content:space-between; padding:16px 24px; border-bottom:1px solid var(--border); background:#0f172a; flex-wrap:wrap; gap:12px; }
-    main { max-width:1080px; margin:24px auto; padding:0 16px 48px; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:18px; }
-    .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
-    button { background:var(--primary); color:#fff; border:none; border-radius:9px; padding:10px 16px; font-weight:600; cursor:pointer; }
-    button.sec { background:#1e293b; border:1px solid var(--border); }
-    button.danger { background:var(--err); }
-    button.ok { background:var(--ok); color:#052e16; }
-    input, textarea, select { width:100%; background:#0b1324; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:10px; margin-top:4px; margin-bottom:10px; font:inherit; }
-    label { font-size:13px; color:var(--muted); display:block; }
-    .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
-    .tab { background:#1e293b; color:var(--muted); border:1px solid var(--border); }
-    .tab.active { background:var(--primary); color:#fff; border-color:var(--primary); }
-    .badge { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#1e293b; color:#93c5fd; margin-right:6px; margin-top:4px; }
-    .badge.ok { background:#064e3b; color:#6ee7b7; }
-    .badge.warn { background:#451a03; color:#fcd34d; }
-    .muted { color:var(--muted); font-size:13px; }
-    .hidden { display:none !important; }
-    .toast { position:fixed; bottom:20px; right:20px; background:#1e293b; border:1px solid var(--primary); padding:12px 16px; border-radius:10px; max-width:360px; z-index:99; }
-    a { color:#60a5fa; }
+    :root {
+      --bg: #070d17;
+      --surface: #111c2d;
+      --surface2: #18273f;
+      --border: #243754;
+      --text: #edf4ff;
+      --muted: #8ea5c4;
+      --accent: #00b894;
+      --accent2: #00d2ff;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #122847 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1220px; margin: 0 auto; padding: 20px; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      padding: 14px 18px; background: rgba(17,28,45,0.92); border: 1px solid var(--border);
+      border-radius: var(--radius); margin-bottom: 18px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: grid; place-items: center; font-weight: 800; color: #052019; font-size: 16px;
+    }
+    .brand h1 { margin: 0; font-size: 18px; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .userbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      border: 0; border-radius: 10px; padding: 9px 14px; font-weight: 600; cursor: pointer;
+      font-size: 13px; background: linear-gradient(135deg, var(--accent), #00a383); color: #041d17;
+      text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { filter: brightness(1.06); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn-ghost { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .btn-danger { background: rgba(239,68,68,0.16); color: #fca5a5; border: 1px solid rgba(239,68,68,0.45); }
+    .btn-warn { background: rgba(245,158,11,0.16); color: #fde68a; border: 1px solid rgba(245,158,11,0.45); }
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px;
+      border-radius: 999px; font-size: 11px; font-weight: 700;
+      background: rgba(0,184,148,0.16); color: #6ef5d6; border: 1px solid rgba(0,184,148,0.35);
+    }
+    .pill.warn { background: rgba(245,158,11,0.15); color: #fcd34d; border-color: rgba(245,158,11,0.4); }
+    .pill.danger { background: rgba(239,68,68,0.16); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+    .pill.info { background: rgba(0,210,255,0.14); color: #7ce8ff; border-color: rgba(0,210,255,0.35); }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px; margin-bottom: 16px;
+    }
+    .card h2 { margin: 0 0 8px; font-size: 16px; }
+    .card h3 { margin: 0 0 8px; font-size: 14px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tab {
+      background: var(--surface); color: var(--muted); border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 14px; font-weight: 600; cursor: pointer; font-size: 13px;
+    }
+    .tab.active { background: rgba(0,184,148,0.18); color: #7ef7dc; border-color: rgba(0,184,148,0.5); }
+    .grid { display: grid; gap: 14px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    input, textarea, select {
+      width: 100%; background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+      border-radius: 10px; padding: 9px 11px; font-size: 13px; font-family: inherit;
+    }
+    textarea { min-height: 92px; resize: vertical; }
+    .field { margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .row-between { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+    .check-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px;
+      border-radius: 9px; background: var(--surface2); border: 1px solid var(--border);
+      font-size: 12px; cursor: pointer; user-select: none; color: var(--text);
+    }
+    .check-chip input { width: auto; margin: 0; }
+    .chip-btn {
+      border: 1px solid var(--border); background: var(--surface2); color: var(--text);
+      border-radius: 999px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+    }
+    .chip-btn:hover { border-color: var(--accent); color: #7ef7dc; }
+    .emoji-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 5px;
+      padding: 10px; background: #0b1424; border: 1px solid var(--border); border-radius: 10px; margin-top: 6px;
+    }
+    .emoji-btn {
+      background: var(--surface2); border: 1px solid transparent; border-radius: 8px;
+      font-size: 17px; padding: 5px; cursor: pointer; line-height: 1.2;
+    }
+    .emoji-btn:hover { border-color: var(--accent); transform: scale(1.08); }
+    .item {
+      background: var(--surface2); border: 1px solid var(--border); border-radius: 12px;
+      padding: 13px; margin-bottom: 10px;
+    }
+    .kpi {
+      background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; padding: 13px;
+    }
+    .kpi .num { font-size: 22px; font-weight: 800; margin-top: 4px; }
+    .cal-grid {
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 10px;
+    }
+    .cal-head {
+      text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); padding: 4px;
+    }
+    .cal-day {
+      min-height: 60px; padding: 6px; border-radius: 10px; background: var(--surface2);
+      border: 1px solid var(--border); cursor: pointer; display: flex; flex-direction: column;
+      justify-content: space-between; text-align: left; color: var(--text);
+    }
+    .cal-day:hover { border-color: var(--accent2); }
+    .cal-day.today { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(0,184,148,0.4); }
+    .cal-day.selected { background: rgba(0,210,255,0.16); border-color: var(--accent2); }
+    .cal-day.holiday { background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.45); }
+    .cal-day.empty { opacity: 0.25; cursor: default; }
+    .cal-dots { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+    .dot.sch { background: var(--accent); }
+    .dot.date { background: var(--accent2); }
+    .dot.hol { background: var(--warn); }
+    .qr-box {
+      background: #ffffff; padding: 12px; border-radius: 12px; display: inline-flex;
+      flex-direction: column; align-items: center; gap: 6px; color: #0f172a;
+    }
+    .qr-box img { width: 210px; height: 210px; object-fit: contain; display: block; border-radius: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .table-wrap { overflow-x: auto; }
+    .toast {
+      position: fixed; right: 18px; bottom: 18px; z-index: 99;
+      background: #0d2138; border: 1px solid var(--accent); color: var(--text);
+      padding: 12px 16px; border-radius: 12px; box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+      display: none; max-width: 390px; font-size: 13px;
+    }
+    .hidden { display: none !important; }
   </style>
-  <script src="/config.js"></script>
 </head>
 <body>
-  <header>
-    <div>
-      <strong style="font-size:18px;">TeleSchedule Cloud</strong>
-      <div class="muted">24/7 Cloud Automation • Synced with Android App</div>
-    </div>
-    <div class="row" id="authBar">
-      <a id="adminPortalLink" href="/admin" class="hidden" style="margin-right:8px;">Open Admin Portal →</a>
-      <span id="userLabel" class="muted">Not signed in</span>
-      <button id="signInBtn">Sign in with Google</button>
-      <button id="signOutBtn" class="sec hidden">Sign Out</button>
-    </div>
-  </header>
-
-  <main>
-    <div id="signedOutView" class="card" style="text-align:center; padding:40px 20px;">
-      <h2>Sign in to TeleSchedule Cloud</h2>
-      <p class="muted">Manage your 24/7 cloud Telegram schedules, multi-group broadcasts, and subscription plan from any browser.</p>
-      <button id="heroSignInBtn" style="margin-top:10px;">Continue with Google</button>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <div class="logo">TS</div>
+        <div>
+          <h1>TeleSchedule Cloud</h1>
+          <p>24/7 Telegram Automation &bull; Real-Time Sync with Android App</p>
+        </div>
+      </div>
+      <div class="userbar" id="userbar">
+        <button class="btn" id="btnSignIn">Sign in with Google</button>
+      </div>
     </div>
 
-    <div id="appView" class="hidden">
-      <div class="card" id="statusCard"></div>
+    <div class="card" id="loginCard">
+      <h2>Sign in with the same Google Account used in your Android App</h2>
+      <p class="muted">
+        All your Cloud Schedules, Calendar Dates, Templates, Saved Groups, Company Holidays, Team Roster,
+        Delivery Reports, and Subscription sync automatically across Web and Android.
+      </p>
+      <div class="row" style="margin-top:12px;">
+        <button class="btn" id="btnSignInHero">Continue with Google</button>
+        <button class="btn btn-ghost" id="btnSignInRedirect">Sign in via Full-Page Redirect (No Popup)</button>
+      </div>
+      <div id="authErrorBox" class="hidden" style="margin-top:14px;padding:12px 14px;border-radius:12px;border:1px solid #991b1b;background:#2a0f14;color:#fecaca;font-size:13px;line-height:1.5;"></div>
+    </div>
 
-      <div class="tabs">
-        <button class="tab active" data-tab="schedules">Cloud Schedules</button>
-        <button class="tab" data-tab="broadcast">Broadcast</button>
-        <button class="tab" data-tab="bot">Cloud Bot Setup</button>
-        <button class="tab" data-tab="billing">Subscription &amp; Billing</button>
+    <div id="appShell" class="hidden">
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <div class="row">
+              <span class="pill" id="statusPill">TRIAL</span>
+              <span class="pill info" id="groupPill">Starter Clients</span>
+              <span class="pill" id="syncPill">Synced with Android</span>
+              <span class="muted" id="planMeta"></span>
+            </div>
+            <p class="muted" id="entitlementLine" style="margin:8px 0 0;"></p>
+          </div>
+          <div class="row">
+            <button class="btn btn-warn btn-sm" id="btnGlobalPause">Pause All</button>
+            <button class="btn btn-ghost btn-sm" id="btnSyncNow">Sync Now</button>
+            <button class="btn btn-sm" id="btnQuickUpgrade">Upgrade / UPI QR</button>
+          </div>
+        </div>
       </div>
 
+      <div class="tabs" id="mainTabs">
+        <button class="tab active" data-tab="schedules">Schedules &amp; Calendar</button>
+        <button class="tab" data-tab="broadcast">Broadcast</button>
+        <button class="tab" data-tab="ops">Reports, Polls, Acks &amp; Roster</button>
+        <button class="tab" data-tab="library">Library (Groups, Templates, Holidays)</button>
+        <button class="tab" data-tab="logs">Delivery Reports</button>
+        <button class="tab" data-tab="bot">Bot Setup, Backup &amp; Manual</button>
+        <button class="tab" data-tab="billing">Subscription &amp; UPI QR</button>
+      </div>
+
+      <!-- TAB 1: SCHEDULES & CALENDAR -->
       <section id="tab-schedules">
-        <div class="card">
-          <h3>Create Cloud Schedule</h3>
-          <div class="grid">
-            <div><label>Title<input id="sTitle" placeholder="Daily Standup Reminder" /></label></div>
-            <div><label>Chat ID Override (optional)<input id="sChatId" placeholder="-1001234567890 or @channel" /></label></div>
-            <div><label>Start Hour (0–23)<input id="sHour" type="number" min="0" max="23" value="9" /></label></div>
-            <div><label>Start Minute (0–59)<input id="sMin" type="number" min="0" max="59" value="0" /></label></div>
-            <div><label>Interval Value<input id="sIntervalVal" type="number" min="1" value="1" /></label></div>
-            <div><label>Interval Unit
-              <select id="sIntervalUnit">
-                <option value="DAYS">DAYS</option>
-                <option value="HOURS">HOURS</option>
-                <option value="MINUTES">MINUTES</option>
-                <option value="WEEKS">WEEKS</option>
-              </select>
-            </label></div>
-            <div><label>Active Days (1=Mon..7=Sun)<input id="sDays" value="1,2,3,4,5" /></label></div>
+        <div class="grid grid-2">
+          <div>
+            <!-- Visual Schedule Calendar Card -->
+            <div class="card">
+              <div class="row-between">
+                <div>
+                  <h2 style="margin-bottom:2px;">Schedule &amp; Holiday Calendar</h2>
+                  <p class="muted" style="margin:0;">Click any date to schedule for that exact day or filter schedules.</p>
+                </div>
+                <div class="row">
+                  <button class="btn btn-ghost btn-sm" id="calPrev">&larr;</button>
+                  <strong id="calMonthLabel" style="min-width:128px;text-align:center;font-size:13px;"></strong>
+                  <button class="btn btn-ghost btn-sm" id="calNext">&rarr;</button>
+                  <button class="btn btn-ghost btn-sm" id="calToday">Today</button>
+                </div>
+              </div>
+              <div class="cal-grid" id="calHeaderRow"></div>
+              <div class="cal-grid" id="calGrid"></div>
+              <div class="row" style="margin-top:10px;font-size:12px;color:var(--muted);">
+                <span><span class="dot sch"></span> Recurring Schedule</span>
+                <span><span class="dot date"></span> Specific Date Schedule</span>
+                <span><span class="dot hol"></span> Company Holiday (Auto-Skipped)</span>
+                <button class="chip-btn hidden" id="btnClearCalFilter">Show All Dates</button>
+              </div>
+              <div id="calSelectedDetail" class="muted" style="margin-top:8px;"></div>
+            </div>
+
+            <!-- Quick Office Presets Strip -->
+            <div class="card">
+              <div class="row-between" style="margin-bottom:8px;">
+                <h2 style="margin:0;">Quick Office Templates</h2>
+                <button class="chip-btn" type="button" id="btnOpenLibTemplates">Manage Templates</button>
+              </div>
+              <div class="row" id="quickTemplatesCarousel"></div>
+            </div>
+
+            <!-- Schedule List -->
+            <div class="card">
+              <div class="row-between" style="margin-bottom:10px;">
+                <h2 style="margin:0;">Your Synced Schedules (<span id="schCount">0</span>)</h2>
+                <input id="schSearch" placeholder="Search title, label, message..." style="max-width:220px;" />
+              </div>
+              <div id="schedulesList"></div>
+            </div>
           </div>
-          <label>Message<textarea id="sMsg" rows="3" placeholder="Team, please submit your daily update!"></textarea></label>
-          <button id="saveScheduleBtn">Save to Cloud TeleSchedule</button>
-        </div>
-        <div class="card">
-          <h3>Synced Cloud Schedules</h3>
-          <div id="schedulesList"></div>
+
+          <!-- Rich Schedule Composer -->
+          <div class="card">
+            <div class="row-between">
+              <h2 id="composerHeading">Create Cloud Schedule</h2>
+              <button class="btn btn-ghost btn-sm hidden" id="btnResetSchedule">New Schedule</button>
+            </div>
+            <input type="hidden" id="schEditId" />
+            <input type="hidden" id="schEditLocalId" />
+
+            <div class="grid grid-2">
+              <div class="field">
+                <label>Automation Mode</label>
+                <select id="schType">
+                  <option value="REMINDER">Reminder / Message</option>
+                  <option value="REPORT_COLLECTOR">Daily Report Collector</option>
+                  <option value="POLL">Scheduled Check-In Poll</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Category / Label</label>
+                <input id="schLabel" placeholder="e.g. Operations, Sales, HR" />
+              </div>
+            </div>
+
+            <div class="row" style="margin-bottom:10px;" id="labelQuickChips"></div>
+
+            <div class="field">
+              <label>Schedule Title</label>
+              <input id="schTitle" placeholder="e.g. Morning Standup / EOD Report" />
+            </div>
+
+            <!-- Advanced Templates Picker -->
+            <div class="field">
+              <label>Insert Advanced Template (Built-in + Your Saved Templates)</label>
+              <div class="row">
+                <select id="schTemplateSelect" style="flex:1;"></select>
+                <button class="btn btn-ghost btn-sm" type="button" id="btnApplyTemplate">Load Template</button>
+                <button class="btn btn-ghost btn-sm" type="button" id="btnSaveCurrentAsTemplate">Save As Template</button>
+              </div>
+            </div>
+
+            <!-- Message Composer + Smiley + Variables + Formatting -->
+            <div class="field">
+              <div class="row-between">
+                <label style="margin:0;">Message / Poll Question</label>
+                <div class="row">
+                  <button class="chip-btn" type="button" id="btnToggleEmoji">Smileys</button>
+                  <button class="chip-btn" type="button" data-fmt="bold"><b>B</b></button>
+                  <button class="chip-btn" type="button" data-fmt="italic"><i>I</i></button>
+                  <button class="chip-btn" type="button" data-fmt="code">&lt;/&gt;</button>
+                  <button class="chip-btn" type="button" data-var="{{date}}">{{date}}</button>
+                  <button class="chip-btn" type="button" data-var="{{time}}">{{time}}</button>
+                  <button class="chip-btn" type="button" data-var="{{day}}">{{day}}</button>
+                </div>
+              </div>
+              <div class="emoji-grid hidden" id="schEmojiPicker"></div>
+              <textarea id="schMessage" placeholder="Write your Telegram message... Use {{date}}, {{time}}, {{day}} for dynamic values."></textarea>
+            </div>
+
+            <!-- Poll Options + Presets (Visible when Type = POLL) -->
+            <div class="field hidden" id="pollFieldsWrap">
+              <label>Office Check-In Poll Presets</label>
+              <div class="row" style="margin-bottom:8px;">
+                <button class="chip-btn" type="button" data-schpollpreset="attendance">Attendance Check</button>
+                <button class="chip-btn" type="button" data-schpollpreset="standup">Task Status</button>
+                <button class="chip-btn" type="button" data-schpollpreset="meeting">Meeting Slot</button>
+                <button class="chip-btn" type="button" data-schpollpreset="sprint">Sprint Readiness</button>
+              </div>
+              <label>Poll Options (2–10 options, one per line or separated by |)</label>
+              <textarea id="schPollOptions" style="min-height:74px;" placeholder="In Office&#10;Work From Home&#10;Field Visit&#10;On Leave"></textarea>
+              <div class="row" style="margin-top:6px;">
+                <label class="check-chip"><input type="checkbox" id="schPollAnon" checked /> Anonymous Voting</label>
+                <label class="check-chip"><input type="checkbox" id="schPollMulti" /> Allow Multiple Answers</label>
+              </div>
+            </div>
+
+            <!-- Report Collector Cutoff & Manager Summary (Visible when Type = REPORT_COLLECTOR) -->
+            <div class="field hidden" id="reportCollectorWrap" style="padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);">
+              <label style="color:var(--accent);font-weight:700;">Report Collector Cutoff &amp; Manager Digest</label>
+              <div class="row" style="margin:6px 0 10px;">
+                <label class="check-chip"><input type="checkbox" id="schAutoNudge" /> Auto-Nudge Missing Team Members</label>
+              </div>
+              <div class="grid grid-2">
+                <div class="field">
+                  <label>Cutoff Delay After Prompt</label>
+                  <select id="schNudgeDelay">
+                    <option value="30">30 minutes</option>
+                    <option value="60" selected>1 hour</option>
+                    <option value="120">2 hours</option>
+                    <option value="180">3 hours</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Auto-Send Manager Summary Chat ID (Optional)</label>
+                  <input id="schManagerSummaryChat" placeholder="Manager User ID or Group ID" />
+                </div>
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label>Private Follow-Up Nudge Message (supports {{name}} &amp; {{schedule}})</label>
+                <input id="schNudgeMessage" value="Friendly reminder: Please reply with your update for {{schedule}} when you have a moment!" />
+              </div>
+            </div>
+
+            <!-- Calendar Date + Time -->
+            <div class="grid grid-2">
+              <div class="field">
+                <label>Calendar Specific Date (Optional)</label>
+                <div class="row">
+                  <input type="date" id="schDate" style="flex:1;" />
+                  <button class="btn btn-ghost btn-sm" type="button" id="btnClearSchDate">Clear</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>Send Time (IST 24-hr)</label>
+                <div class="row">
+                  <input id="schHour" type="number" min="0" max="23" value="9" style="width:76px;" />
+                  <span>:</span>
+                  <input id="schMinute" type="number" min="0" max="59" value="0" style="width:76px;" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Quick Interval Presets -->
+            <div class="field">
+              <label>Quick Interval Presets</label>
+              <div class="row">
+                <button class="chip-btn" type="button" data-quickint="15:MINUTES">15 min</button>
+                <button class="chip-btn" type="button" data-quickint="30:MINUTES">30 min</button>
+                <button class="chip-btn" type="button" data-quickint="1:HOURS">1 hr</button>
+                <button class="chip-btn" type="button" data-quickint="2:HOURS">2 hrs</button>
+                <button class="chip-btn" type="button" data-quickint="6:HOURS">6 hrs</button>
+                <button class="chip-btn" type="button" data-quickint="1:DAYS">Daily</button>
+                <button class="chip-btn" type="button" data-quickint="7:DAYS">Weekly</button>
+              </div>
+            </div>
+
+            <!-- Interval & Parse Mode -->
+            <div class="grid grid-2">
+              <div class="field">
+                <label>Repeat Every</label>
+                <div class="row">
+                  <input id="schIntervalVal" type="number" min="1" value="1" style="width:78px;" />
+                  <select id="schIntervalUnit" style="flex:1;">
+                    <option value="DAYS">Days</option>
+                    <option value="HOURS">Hours</option>
+                    <option value="MINUTES">Minutes</option>
+                    <option value="WEEKS">Weeks</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label>Format / Parse Mode</label>
+                <select id="schParseMode">
+                  <option value="NONE">Plain Text</option>
+                  <option value="HTML">HTML (&lt;b&gt;, &lt;i&gt;, &lt;code&gt;)</option>
+                  <option value="MARKDOWN_V2">MarkdownV2</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="row-between" style="margin-bottom:6px;">
+                <label style="margin:0;">Active Weekdays (used when Calendar Specific Date is blank)</label>
+                <div class="row">
+                  <button class="chip-btn" type="button" data-daypreset="1,2,3,4,5">Mon–Fri</button>
+                  <button class="chip-btn" type="button" data-daypreset="1,3,5">M / W / F</button>
+                  <button class="chip-btn" type="button" data-daypreset="1,2,3,4,5,6,7">Every Day</button>
+                </div>
+              </div>
+              <div class="row" id="weekdayChips"></div>
+            </div>
+
+            <!-- Target Recipient Picker + Chat ID + Forum Topic ID -->
+            <div class="grid grid-3">
+              <div class="field">
+                <label>Pick Saved Group / Individual</label>
+                <select id="schGroupPicker"></select>
+              </div>
+              <div class="field">
+                <label>Target Chat ID (blank = Default)</label>
+                <input id="schChatId" placeholder="-1001234567890 or 548291034" />
+              </div>
+              <div class="field">
+                <label>Forum Topic ID (Optional)</label>
+                <input id="schTopicId" type="number" min="0" placeholder="e.g. 42" />
+              </div>
+            </div>
+
+            <!-- Multi-Target Fan-Out ("Also Broadcast To") -->
+            <div class="field">
+              <label>Also Broadcast To (Multi-Target Fan-Out, Optional)</label>
+              <div class="row" id="schExtraTargetsWrap"></div>
+            </div>
+
+            <!-- Interactive Action Buttons -->
+            <div class="field">
+              <div class="row-between">
+                <label style="margin:0;">Interactive Acknowledge / Done Buttons (Label||Value|...)</label>
+                <div class="row">
+                  <button class="chip-btn" type="button" data-btnadd="Mark Done">+ Mark Done</button>
+                  <button class="chip-btn" type="button" data-btnadd="Acknowledged">+ Acknowledged</button>
+                  <button class="chip-btn" type="button" data-btnadd="Need 15m">+ Need 15m</button>
+                  <button class="chip-btn" type="button" data-btnadd="In Progress">+ In Progress</button>
+                  <button class="chip-btn" type="button" data-btnadd="Need Help">+ Need Help</button>
+                </div>
+              </div>
+              <input id="schActionButtons" placeholder="e.g. Mark Done||done|Acknowledged||ack|Open Sheet||https://..." />
+            </div>
+
+            <!-- Delivery Options -->
+            <div class="row" style="margin-bottom:14px;">
+              <label class="check-chip"><input type="checkbox" id="schSilent" /> Silent Notification</label>
+              <label class="check-chip"><input type="checkbox" id="schAutoPin" /> Auto-Pin Latest</label>
+              <label class="check-chip"><input type="checkbox" id="schDeletePrev" /> Auto-Delete Previous</label>
+              <label class="check-chip"><input type="checkbox" id="schEnabled" checked /> Enabled</label>
+            </div>
+
+            <button class="btn" id="btnSaveSchedule">Save &amp; Sync Schedule</button>
+          </div>
         </div>
       </section>
 
+      <!-- TAB 2: MULTI-GROUP BROADCAST -->
       <section id="tab-broadcast" class="hidden">
         <div class="card">
-          <h3>Multi-Target Cloud Broadcast</h3>
-          <label>Target Chat IDs (comma or newline separated)<textarea id="bTargets" rows="3" placeholder="-1001111111111, -1002222222222"></textarea></label>
-          <label>Broadcast Message<textarea id="bMessage" rows="4" placeholder="Important office announcement..."></textarea></label>
-          <button id="sendBroadcastBtn">Send Broadcast Now</button>
-        </div>
-      </section>
-
-      <section id="tab-bot" class="hidden">
-        <div class="card">
-          <h3>24/7 Cloud Telegram Bot Configuration</h3>
-          <p class="muted">Required so Google Cloud Scheduler can send your schedules 24/7 even when your phone is turned off. Your token is stored server-side only.</p>
-          <div id="botStatusBadge" class="muted" style="margin-bottom:12px;"></div>
-          <label>Telegram Bot Token (from @BotFather)<input id="tgBotToken" type="password" placeholder="123456789:AA..." /></label>
-          <label>Default Target Chat ID<input id="tgDefaultChat" placeholder="-1001234567890" /></label>
-          <button id="saveBotBtn">Save Cloud Bot Settings</button>
-        </div>
-      </section>
-
-      <section id="tab-billing" class="hidden">
-        <div class="card">
-          <h3>Upgrade Subscription Plan (INR)</h3>
-          <div id="gatewayNote" class="muted" style="margin-bottom:12px;"></div>
-          <div id="plansGrid" class="grid"></div>
-        </div>
-        <div id="upiBox" class="card hidden">
-          <h3>Complete Zero-Fee Direct UPI Payment</h3>
-          <p id="upiInstructions" class="muted"></p>
-          <div class="row" style="margin-bottom:12px;">
-            <a id="upiPayLink" href="#" class="badge ok" style="text-decoration:none; padding:10px 14px;">Open UPI App</a>
+          <h2>Multi-Group / Multi-User Broadcast</h2>
+          <p class="muted">Select saved recipients from your synced Library and/or paste additional Chat IDs. Supports Forum Topics, Action Buttons, and Live Delivery Checklist.</p>
+          <div class="grid grid-2">
+            <div>
+              <div class="field">
+                <div class="row-between" style="margin-bottom:6px;">
+                  <label style="margin:0;">Select Saved Recipients</label>
+                  <div class="row">
+                    <button class="chip-btn" type="button" id="bcSelAll">All</button>
+                    <button class="chip-btn" type="button" id="bcSelGroups">Groups Only</button>
+                    <button class="chip-btn" type="button" id="bcSelIndiv">Individuals Only</button>
+                    <button class="chip-btn" type="button" id="bcSelClear">Clear</button>
+                  </div>
+                </div>
+                <div id="bcGroupCheckboxes" class="row"></div>
+              </div>
+              <div class="field">
+                <label>Additional Chat IDs (comma or new line separated)</label>
+                <textarea id="bcTargets" style="min-height:70px;" placeholder="-1001234567890&#10;548291034&#10;@my_office_channel"></textarea>
+              </div>
+              <div class="grid grid-3">
+                <div class="field">
+                  <label>Broadcast Title</label>
+                  <input id="bcTitle" value="Office Announcement" placeholder="Office Announcement" />
+                </div>
+                <div class="field">
+                  <label>Category / Label</label>
+                  <input id="bcLabel" placeholder="e.g. Announcement, Urgent" />
+                </div>
+                <div class="field">
+                  <label>Format / Parse Mode</label>
+                  <select id="bcParseMode">
+                    <option value="NONE">Plain Text</option>
+                    <option value="HTML">HTML</option>
+                    <option value="MARKDOWN_V2">MarkdownV2</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="field">
+                <label>Load Template</label>
+                <div class="row">
+                  <select id="bcTemplateSelect" style="flex:1;"></select>
+                  <button class="btn btn-ghost btn-sm" type="button" id="btnLoadBcTemplate">Insert</button>
+                </div>
+              </div>
+              <div class="field">
+                <div class="row-between">
+                  <label style="margin:0;">Broadcast Message</label>
+                  <div class="row">
+                    <button class="chip-btn" type="button" id="btnToggleBcEmoji">Smileys</button>
+                    <button class="chip-btn" type="button" data-bcvar="{{date}}">{{date}}</button>
+                    <button class="chip-btn" type="button" data-bcvar="{{time}}">{{time}}</button>
+                    <button class="chip-btn" type="button" data-bcvar="{{day}}">{{day}}</button>
+                  </div>
+                </div>
+                <div class="emoji-grid hidden" id="bcEmojiPicker"></div>
+                <textarea id="bcMessage" placeholder="Announcement text... Supports {{date}}, {{time}}, {{day}}"></textarea>
+              </div>
+              <div class="field">
+                <div class="row-between" style="margin-bottom:4px;">
+                  <label style="margin:0;">Interactive Acknowledge / Done Buttons</label>
+                  <div class="row">
+                    <button class="chip-btn" type="button" data-bcbtnadd="Mark Done">+ Done</button>
+                    <button class="chip-btn" type="button" data-bcbtnadd="Acknowledged">+ Ack</button>
+                    <button class="chip-btn" type="button" data-bcbtnadd="Need 15m">+ 15m</button>
+                    <button class="chip-btn" type="button" data-bcbtnadd="Need Help">+ Help</button>
+                  </div>
+                </div>
+                <input id="bcActionButtons" placeholder="Mark Done||done|Acknowledged||ack" />
+              </div>
+              <div class="row" style="margin-bottom:12px;">
+                <label class="check-chip"><input type="checkbox" id="bcSilent" /> Silent</label>
+                <label class="check-chip"><input type="checkbox" id="bcAutoPin" /> Auto-Pin</label>
+              </div>
+              <button class="btn" id="btnSendBroadcast">Send Broadcast Now</button>
+            </div>
           </div>
-          <label>12-Digit UPI UTR / Reference Number<input id="upiUtrInput" placeholder="e.g. 421598765432" /></label>
-          <label>Optional Note / Payer UPI ID<input id="upiNoteInput" placeholder="yourname@okaxis" /></label>
-          <button id="submitUtrBtn" class="ok">Submit UTR for Admin Verification</button>
+          <div id="bcChecklistWrap" class="hidden" style="margin-top:14px;">
+            <h3 style="margin:0 0 8px;font-size:15px;">Live Per-Recipient Delivery Checklist</h3>
+            <div id="bcChecklistBody"></div>
+          </div>
         </div>
+      </section>
+
+      <!-- TAB 3: REPORTS, POLLS, ACKS & ROSTER HUB -->
+      <section id="tab-ops" class="hidden">
+        <!-- Sync Replies, Poll Votes & Button Acks Top Hub -->
         <div class="card">
-          <h3>Your Payment Orders</h3>
+          <div class="row-between">
+            <div>
+              <h2 style="margin-bottom:2px;">Live Team Replies, Poll Votes &amp; Button Acks Hub</h2>
+              <p class="muted" style="margin:0;">Pull live Telegram replies, poll tallies, and inline button acknowledgements directly via Telegram Bot API.</p>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm" id="btnSyncTelegramOps">Sync Replies, Polls &amp; Acks</button>
+              <button class="btn btn-ghost btn-sm" id="btnExportReportsCsv">Export Reports CSV</button>
+              <button class="btn btn-danger btn-sm" id="btnClearReports">Clear Reports</button>
+            </div>
+          </div>
+          <div id="submissionTrackerBox" style="margin-top:12px;"></div>
+        </div>
+
+        <div class="grid grid-2">
+          <!-- Collected Team Replies -->
+          <div class="card">
+            <div class="row-between" style="margin-bottom:8px;">
+              <h2 style="margin:0;">Collected Team Replies (<span id="reportsCount">0</span>)</h2>
+            </div>
+            <div id="collectedReportsList"></div>
+          </div>
+
+          <!-- Interactive Button Acknowledgements -->
+          <div class="card">
+            <div class="row-between" style="margin-bottom:8px;">
+              <h2 style="margin:0;">Interactive Button Acks (<span id="acksCount">0</span>)</h2>
+              <button class="btn btn-danger btn-sm" id="btnClearAcks">Clear Acks</button>
+            </div>
+            <div id="ackRecordsList"></div>
+          </div>
+        </div>
+
+        <div class="grid grid-2">
+          <div class="card">
+            <h2>Quick Office Poll Launcher &amp; Live Tallies</h2>
+            <p class="muted">Send an instant Telegram poll with 1-click office presets and track live vote counts.</p>
+            <div class="row" style="margin-bottom:10px;">
+              <button class="chip-btn" type="button" data-pollpreset="attendance">Attendance Check</button>
+              <button class="chip-btn" type="button" data-pollpreset="standup">Task Status</button>
+              <button class="chip-btn" type="button" data-pollpreset="meeting">Meeting Slot</button>
+            </div>
+            <div class="field">
+              <label>Target Group / Chat ID (blank = Default Chat)</label>
+              <input id="pollChatId" placeholder="-100..." />
+            </div>
+            <div class="field">
+              <label>Poll Question</label>
+              <input id="pollQuestion" placeholder="Today's Work Mode Check-in" />
+            </div>
+            <div class="field">
+              <label>Options (one per line, 2–10 options)</label>
+              <textarea id="pollOptions" style="min-height:85px;" placeholder="Office&#10;Work From Home&#10;Field Visit&#10;On Leave"></textarea>
+            </div>
+            <div class="row" style="margin-bottom:12px;">
+              <label class="check-chip"><input type="checkbox" id="pollAnon" checked /> Anonymous</label>
+              <label class="check-chip"><input type="checkbox" id="pollMulti" /> Multi-Select</label>
+              <label class="check-chip"><input type="checkbox" id="pollPin" /> Auto-Pin</label>
+            </div>
+            <button class="btn" id="btnSendQuickPoll">Send Poll Now</button>
+            <h3 style="margin:16px 0 8px;font-size:14px;">Tracked Poll History (<span id="pollsCount">0</span>)</h3>
+            <div id="pollRecordsList"></div>
+          </div>
+
+          <div class="card">
+            <div class="row-between" style="margin-bottom:6px;">
+              <h2 style="margin:0;">Team Roster &amp; Private Nudges</h2>
+              <button class="btn btn-ghost btn-sm" id="btnImportIndividuals">Import Individuals</button>
+            </div>
+            <p class="muted">Manage your office team roster, track submissions, and send private Telegram nudges.</p>
+            <input type="hidden" id="memEditId" />
+            <div class="grid grid-2">
+              <div class="field"><label>Member Name</label><input id="memName" placeholder="Ravi Kumar" /></div>
+              <div class="field"><label>Telegram User / Chat ID</label><input id="memTgId" placeholder="123456789" /></div>
+              <div class="field"><label>Username (optional)</label><input id="memUser" placeholder="ravikumar" /></div>
+              <div class="field"><label>Department</label><input id="memDept" placeholder="Sales / Operations" /></div>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm" id="btnAddMember">Save Team Member</button>
+              <button class="btn btn-ghost btn-sm hidden" id="btnCancelEditMember">Cancel Edit</button>
+            </div>
+
+            <div id="teamRosterList" style="margin-top:12px;"></div>
+
+            <div class="field" style="margin-top:12px;">
+              <label>Private Nudge Message (sent to selected members above)</label>
+              <input id="nudgeMsg" value="Hi! Gentle reminder to submit your daily status report." />
+            </div>
+            <button class="btn btn-warn btn-sm" id="btnSendNudge">Nudge Selected Members</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Send Manager Summary Digest</h2>
+          <div class="grid grid-2">
+            <div class="field">
+              <label>Manager / Group Chat ID (blank = Default Chat)</label>
+              <input id="sumChatId" placeholder="-100..." />
+            </div>
+            <div class="field">
+              <label>Quick Fill</label>
+              <button class="btn btn-ghost btn-sm" type="button" id="btnAutoBuildSummary">Auto-Build Today's Summary &amp; Replies</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Summary Message</label>
+            <textarea id="sumBody" placeholder="Daily Operations Summary..."></textarea>
+          </div>
+          <button class="btn" id="btnSendSummary">Send Manager Summary</button>
+        </div>
+      </section>
+
+      <!-- TAB 4: LIBRARY (GROUPS, TEMPLATES, HOLIDAYS) -->
+      <section id="tab-library" class="hidden">
+        <div class="grid grid-3">
+          <!-- Saved Recipients -->
+          <div class="card">
+            <h2>Saved Groups, Topics &amp; Individuals</h2>
+            <input type="hidden" id="grpEditId" />
+            <div class="field"><label>Name</label><input id="grpName" placeholder="Sales Team Group" /></div>
+            <div class="field"><label>Telegram Chat / User ID</label><input id="grpChatId" placeholder="-1001234567890 or 548291034" /></div>
+            <div class="field">
+              <label>Type</label>
+              <select id="grpType">
+                <option value="GROUP">Group / Channel</option>
+                <option value="INDIVIDUAL">Individual / Staff</option>
+              </select>
+            </div>
+            <div class="grid grid-2">
+              <div class="field"><label>Forum Topic ID (optional)</label><input id="grpTopicId" type="number" min="0" placeholder="e.g. 42" /></div>
+              <div class="field"><label>Topic Label (optional)</label><input id="grpTopicName" placeholder="Daily Updates" /></div>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm" id="btnSaveGroup">Save Recipient</button>
+              <button class="btn btn-ghost btn-sm hidden" id="btnCancelEditGroup">Cancel</button>
+            </div>
+            <div id="groupsList" style="margin-top:12px;"></div>
+          </div>
+
+          <!-- Advanced Templates -->
+          <div class="card">
+            <h2>Advanced Message Templates</h2>
+            <input type="hidden" id="tplEditId" />
+            <div class="field"><label>Template Name</label><input id="tplName" placeholder="EOD Sales Report" /></div>
+            <div class="grid grid-2">
+              <div class="field"><label>Label / Category</label><input id="tplCat" placeholder="Sales" /></div>
+              <div class="field">
+                <label>Format</label>
+                <select id="tplMode">
+                  <option value="NONE">Plain</option>
+                  <option value="HTML">HTML</option>
+                  <option value="MARKDOWN_V2">MarkdownV2</option>
+                </select>
+              </div>
+            </div>
+            <div class="field"><label>Template Body</label><textarea id="tplBody" placeholder="Date: {{date}}&#10;Please reply with today's numbers..."></textarea></div>
+            <div class="row">
+              <button class="btn btn-sm" id="btnSaveTemplate">Save Template</button>
+              <button class="btn btn-ghost btn-sm hidden" id="btnCancelEditTemplate">Cancel</button>
+            </div>
+            <div id="templatesList" style="margin-top:12px;"></div>
+          </div>
+
+          <!-- Company Holidays -->
+          <div class="card">
+            <h2>Company Holiday Calendar</h2>
+            <p class="muted">Recurring schedules automatically skip these dates in 24/7 Cloud Runner.</p>
+            <div class="field"><label>Holiday Date</label><input type="date" id="holDate" /></div>
+            <div class="field"><label>Holiday Name</label><input id="holLabel" placeholder="Diwali / Independence Day" /></div>
+            <button class="btn btn-sm" id="btnSaveHoliday">Add Holiday</button>
+            <div id="holidaysList" style="margin-top:12px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: DELIVERY REPORTS & LOGS -->
+      <section id="tab-logs" class="hidden">
+        <div class="card">
+          <div class="row-between" style="margin-bottom:12px;">
+            <div>
+              <h2 style="margin-bottom:2px;">Delivery Reports &amp; History</h2>
+              <p class="muted" style="margin:0;">Every cloud schedule, broadcast, poll, and nudge delivery is logged here.</p>
+            </div>
+            <div class="row">
+              <button class="btn btn-ghost btn-sm" id="btnExportCsv">Export CSV</button>
+              <button class="btn btn-danger btn-sm" id="btnClearLogs">Clear Logs</button>
+            </div>
+          </div>
+
+          <div class="grid grid-4" style="margin-bottom:14px;">
+            <div class="kpi"><div class="muted">Total Deliveries</div><div class="num" id="kpiTotal">0</div></div>
+            <div class="kpi"><div class="muted">Sent Successfully</div><div class="num" style="color:#6ef5d6;" id="kpiSent">0</div></div>
+            <div class="kpi"><div class="muted">Failed</div><div class="num" style="color:#fca5a5;" id="kpiFailed">0</div></div>
+            <div class="kpi"><div class="muted">Holiday Skipped</div><div class="num" style="color:#fcd34d;" id="kpiSkipped">0</div></div>
+          </div>
+
+          <div class="row" style="margin-bottom:12px;">
+            <select id="logFilterStatus" style="max-width:180px;">
+              <option value="ALL">All Statuses</option>
+              <option value="SENT">SENT</option>
+              <option value="FAILED">FAILED</option>
+              <option value="SKIPPED">SKIPPED</option>
+            </select>
+            <input id="logSearch" placeholder="Filter by title, chat ID, detail..." style="max-width:280px;" />
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Schedule / Action</th>
+                  <th>Chat ID</th>
+                  <th>Status</th>
+                  <th>Detail &amp; Preview</th>
+                </tr>
+              </thead>
+              <tbody id="logsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: CLOUD BOT SETUP, BACKUP & USER MANUAL -->
+      <section id="tab-bot" class="hidden">
+        <div class="grid grid-2">
+          <div class="card">
+            <div class="row-between">
+              <h2 style="margin:0;">24/7 Cloud Telegram Bot Setup</h2>
+              <span class="pill hidden" id="verifiedBotBadge">Verified</span>
+            </div>
+            <p class="muted">
+              Saved privately under your Google account and synced with your Android app.
+              The Cloud Runner executes your schedules every minute even when your phone is turned off.
+            </p>
+            <div class="field">
+              <label>Telegram Bot Token (from @BotFather)</label>
+              <div class="row">
+                <input id="botToken" type="password" placeholder="123456789:ABCdef..." style="flex:1;" />
+                <button class="btn btn-ghost btn-sm" type="button" id="btnToggleBotToken">Show</button>
+              </div>
+            </div>
+            <div class="field">
+              <label>Default Target Chat ID</label>
+              <input id="botDefaultChatId" placeholder="-1001234567890 or 548291034" />
+            </div>
+            <div class="row">
+              <button class="btn" id="btnSaveBot">Save Settings</button>
+              <button class="btn btn-ghost" id="btnVerifyBotOnly">Verify Bot (getMe)</button>
+              <button class="btn btn-ghost" id="btnTestBot">Send Test Message</button>
+              <button class="btn btn-danger btn-sm" id="btnClearBotCreds">Clear Credentials</button>
+            </div>
+            <p class="muted" id="botStatusText" style="margin-top:10px;"></p>
+          </div>
+
+          <div class="card">
+            <h2>Auto-Detect Recent Telegram Chats</h2>
+            <p class="muted">
+              Send any message to your bot or inside a group where your bot is added, then click Detect to find Group IDs (-100...) and Individual User IDs automatically.
+            </p>
+            <button class="btn btn-ghost" id="btnDetectChats">Detect Recent Chats</button>
+            <div id="detectedChatsList" style="margin-top:12px;"></div>
+          </div>
+        </div>
+
+        <div class="grid grid-2">
+          <!-- JSON Backup & Restore -->
+          <div class="card">
+            <h2>Schedule Backup &amp; Export (JSON / CSV)</h2>
+            <p class="muted">
+              Export all schedules, groups, templates, holidays, and team roster to JSON to share with teammates or back up safely (your Bot Token is never included in backups).
+            </p>
+            <div class="row">
+              <button class="btn btn-sm" id="btnExportBackupJson">Export Backup JSON</button>
+              <label class="btn btn-ghost btn-sm" style="cursor:pointer;margin:0;">
+                Import Backup JSON
+                <input type="file" id="inpImportBackupJson" accept="application/json,.json" style="display:none;" />
+              </label>
+              <button class="btn btn-ghost btn-sm" id="btnExportCsvFromSetup">Export Logs CSV</button>
+            </div>
+          </div>
+
+          <!-- Complete Setup & User Manual Guide -->
+          <div class="card">
+            <div class="row-between">
+              <h2 style="margin:0;">Setup Guide &amp; User Manual</h2>
+              <button class="btn btn-ghost btn-sm" type="button" id="btnPrintManual">Print / Save PDF</button>
+            </div>
+            <div style="margin-top:10px;font-size:13px;color:var(--muted);line-height:1.6;">
+              <div><strong>1. Create Bot:</strong> Open <code>@BotFather</code> in Telegram, send <code>/newbot</code>, copy your Bot Token, and save it above.</div>
+              <div><strong>2. Connect Groups / Individuals:</strong> Add your bot to office groups (make it Admin for Auto-Pin / Auto-Delete) or tap <code>/start</code> in DM, then click <strong>Detect Recent Chats</strong>.</div>
+              <div><strong>3. Schedule &amp; Calendar:</strong> Pick Reminder, Report Collector, or Poll mode; set Recurring Intervals or an exact Calendar Date; add Forum Topic ID, Multi-Target Fan-Out, and Acknowledge Buttons.</div>
+              <div><strong>4. Live Tracking:</strong> Open <strong>Reports, Polls, Acks &amp; Roster</strong> and click <strong>Sync Replies, Polls &amp; Acks</strong> to collect replies, view live poll votes, nudge missing members, and send a Manager Digest.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 7: SUBSCRIPTION & UPI QR -->
+      <section id="tab-billing" class="hidden">
+        <!-- Quick Merchant UPI QR Card -->
+        <div class="card" id="merchantUpiBanner">
+          <div class="row-between">
+            <div style="flex:1;min-width:240px;">
+              <h2>Instant UPI Payment QR</h2>
+              <p class="muted" id="merchantUpiDesc">Scan with Google Pay, PhonePe, Paytm, or BHIM UPI to pay for any plan below, then enter your 12-digit UTR.</p>
+              <div class="row" style="margin-top:8px;">
+                <span class="pill info" id="merchantUpiVpaPill">UPI ID: Not set</span>
+                <button class="btn btn-ghost btn-sm" id="btnCopyMerchantUpi">Copy UPI ID</button>
+              </div>
+            </div>
+            <div class="row" id="merchantQrVisuals"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Choose an Indian (INR) Subscription Plan</h2>
+          <p class="muted">Pay via Direct UPI QR or PayU India. Admin-assigned plans activate immediately.</p>
+          <div class="grid grid-3" id="plansGrid"></div>
+        </div>
+
+        <div class="card hidden" id="upiBox">
+          <h2>Complete Direct UPI Payment</h2>
+          <p class="muted" id="upiInstructions"></p>
+          <div class="row" style="margin:12px 0;align-items:flex-start;">
+            <div id="upiOrderQrSlot" class="row"></div>
+            <div style="flex:1;min-width:240px;">
+              <div class="row" style="margin-bottom:12px;">
+                <a class="btn" id="upiDeepLinkBtn" href="#">Open UPI App</a>
+                <button class="btn btn-ghost" id="btnCopyOrderUpi">Copy UPI ID</button>
+              </div>
+              <div class="field">
+                <label>12-Digit UPI UTR / Transaction Reference Number</label>
+                <input id="upiUtr" placeholder="e.g. 432198765432" />
+              </div>
+              <div class="field">
+                <label>Payer UPI ID / Note (Optional)</label>
+                <input id="upiNote" placeholder="yourname@okaxis" />
+              </div>
+              <button class="btn" id="btnSubmitUtr">Submit UTR for Approval</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Your Payment History</h2>
           <div id="ordersList"></div>
         </div>
       </section>
     </div>
-  </main>
+  </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <div class="toast" id="toast"></div>
 
+  <script src="/config.js"></script>
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.3.1/firebase-app.js";
-    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.3.1/firebase-auth.js";
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      browserLocalPersistence,
+      setPersistence,
+      signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult,
+      signOut,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 
     const cfg = window.TELESCHEDULE_FIREBASE_CONFIG || {};
-    if (!cfg.apiKey) {
-      document.getElementById("signedOutView").textContent =
-        "Cloud configuration incomplete: set FIREBASE_WEB_API_KEY and FIREBASE_WEB_APP_ID on Cloud Run (see DEPLOY_PUBLIC_CLOUD.md).";
-      throw new Error("Missing FIREBASE_WEB_API_KEY");
-    }
-
-    const fbApp = initializeApp(cfg);
-    const auth = getAuth(fbApp);
+    let auth = null;
+    let initAuthError = null;
     const provider = new GoogleAuthProvider();
-    let currentUser = null;
-    let state = null;
-    let activeUpiOrderId = null;
-
-    function showToast(msg) {
-      const el = document.getElementById("toast");
-      el.textContent = msg;
-      el.classList.remove("hidden");
-      setTimeout(() => el.classList.add("hidden"), 4000);
+    provider.setCustomParameters({ prompt: "select_account" });
+    if (cfg.apiKey && cfg.appId) {
+      try {
+        const fbApp = initializeApp(cfg);
+        auth = getAuth(fbApp);
+        setPersistence(auth, browserLocalPersistence).catch(() => {});
+      } catch (e) {
+        initAuthError = e;
+      }
     }
 
-    async function api(path, options = {}) {
-      const token = await currentUser.getIdToken();
-      const res = await fetch(path, {
-        ...options,
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(options.headers || {}) }
+    const BUILTIN_TEMPLATES = [
+      { id: "_bt1", name: "Morning Standup Check-in", category: "Standup", parseMode: "HTML", body: "<b>Morning Standup — {{date}} ({{day}})</b>\n\nPlease share:\n1. Yesterday's completed tasks\n2. Today's top priorities\n3. Any blockers" },
+      { id: "_bt2", name: "EOD Daily Work Report", category: "Operations", parseMode: "HTML", body: "<b>End of Day Report — {{date}}</b>\n\nTeam, please reply with:\n- Completed work today\n- Pending items\n- Follow-ups for tomorrow" },
+      { id: "_bt3", name: "Daily Sales Collection Update", category: "Sales", parseMode: "NONE", body: "Daily Sales Update ({{date}})\nPlease share:\n• Calls / Visits completed:\n• Orders closed (₹):\n• Payments collected (₹):" },
+      { id: "_bt4", name: "Attendance & Location Check", category: "HR", parseMode: "NONE", body: "Good morning team! ({{date}}, {{time}})\nPlease mark your attendance: Office / WFH / Field Visit." },
+      { id: "_bt5", name: "Invoice & Payment Reminder", category: "Accounts", parseMode: "HTML", body: "<b>Accounts Reminder — {{date}}</b>\nPlease review pending invoices and update payment UTR status before 5:00 PM." }
+    ];
+
+    const QUICK_LABELS = ["Operations", "Standup", "Sales", "HR", "Accounts", "Management", "Urgent", "Client"];
+    const EMOJIS = [
+      "📢","✅","⏰","📅","📊","📝","🚀","🔔","💼","📌","🎯","⚡",
+      "👋","🙏","👍","🎉","🔥","💡","⚠️","❌","✔️","📞","💬","🏢",
+      "📈","💰","🧾","🛠️","📦","🤝","🌟","🕒","📍","🔒","🇮🇳","😊"
+    ];
+    const WEEKDAYS = [
+      { n: 1, l: "Mon" }, { n: 2, l: "Tue" }, { n: 3, l: "Wed" },
+      { n: 4, l: "Thu" }, { n: 5, l: "Fri" }, { n: 6, l: "Sat" }, { n: 7, l: "Sun" }
+    ];
+
+    let idToken = "";
+    let state = null;
+    let activeUpiOrder = null;
+    let calYear = new Date().getFullYear();
+    let calMonth = new Date().getMonth();
+    let selectedCalDate = "";
+    let activeDaysSet = new Set([1, 2, 3, 4, 5]);
+
+    const $ = (id) => document.getElementById(id);
+
+    function toast(msg) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.style.display = "block";
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { el.style.display = "none"; }, 4200);
+    }
+
+    function isSafeImageDataUrl(src) {
+      return typeof src === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(src);
+    }
+
+    function el(tag, attrs = {}, text = null) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === "class") node.className = v;
+        else if (k === "style") node.setAttribute("style", v);
+        else if (k.startsWith("data-")) node.setAttribute(k, v);
+        else node[k] = v;
+      }
+      if (text !== null && text !== undefined) node.textContent = String(text);
+      return node;
+    }
+
+    function insertAtCursor(textarea, snippet) {
+      const start = textarea.selectionStart ?? textarea.value.length;
+      const end = textarea.selectionEnd ?? textarea.value.length;
+      const before = textarea.value.slice(0, start);
+      const after = textarea.value.slice(end);
+      textarea.value = before + snippet + after;
+      const pos = start + snippet.length;
+      textarea.setSelectionRange(pos, pos);
+      textarea.focus();
+    }
+
+    async function api(url, opts = {}) {
+      if (auth.currentUser) {
+        idToken = await auth.currentUser.getIdToken();
+      }
+      const res = await fetch(url, {
+        ...opts,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+          ...(opts.headers || {})
+        }
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
       return data;
     }
 
-    function clearEl(el) { while (el.firstChild) el.removeChild(el.firstChild); }
-    function makeBadge(text, cls = "") {
-      const s = document.createElement("span");
-      s.className = `badge ${cls}`.trim();
-      s.textContent = text;
-      return s;
+    function buildQrCard(src, caption) {
+      if (!isSafeImageDataUrl(src)) return null;
+      const box = el("div", { class: "qr-box" });
+      const img = el("img", { alt: caption });
+      img.src = src;
+      box.appendChild(img);
+      box.appendChild(el("small", { style: "font-weight:700;font-size:11px;color:#0f172a;" }, caption));
+      return box;
     }
 
-    function renderAll() {
-      const sub = state.subscription || {};
-      const statusCard = document.getElementById("statusCard");
-      clearEl(statusCard);
-      const h = document.createElement("h3");
-      h.style.margin = "0 0 6px";
-      h.textContent = `${sub.planName || "Starter Trial"} — ${sub.subscriptionStatus || "TRIAL"}`;
-      const p = document.createElement("div");
-      p.className = "muted";
-      const expiry = sub.expiresAtEpochMs ? new Date(sub.expiresAtEpochMs).toLocaleDateString() : "Not set";
-      p.textContent = `User Group: ${sub.userGroupName || "Starter Clients"} • Valid Until: ${expiry} • Schedules Quota: ${sub.maxSchedules || 3}`;
-      const badges = document.createElement("div");
-      badges.append(
-        makeBadge(`Web Panel: ${sub.webAccessEnabled ? "ON" : "OFF"}`, sub.webAccessEnabled ? "ok" : "warn"),
-        makeBadge(`Broadcasts: ${sub.broadcastEnabled !== false ? "ON" : "OFF"}`, sub.broadcastEnabled !== false ? "ok" : "warn"),
-        makeBadge(`Reports/Polls: ${sub.reportsPollsEnabled !== false ? "ON" : "OFF"}`, sub.reportsPollsEnabled !== false ? "ok" : "warn"),
-        makeBadge(`Cloud Sync: ${sub.cloudSyncEnabled !== false ? "ON" : "OFF"}`, sub.cloudSyncEnabled !== false ? "ok" : "warn")
-      );
-      statusCard.append(h, p, badges);
+    function initStaticControls() {
+      // Quick Label chips
+      const lWrap = $("labelQuickChips");
+      QUICK_LABELS.forEach((lbl) => {
+        const b = el("button", { class: "chip-btn", type: "button" }, `#${lbl}`);
+        b.onclick = () => { $("schLabel").value = lbl; };
+        lWrap.appendChild(b);
+      });
 
-      document.getElementById("adminPortalLink").classList.toggle("hidden", !state.isAdmin);
-      document.getElementById("botStatusBadge").textContent = state.telegramConfigured
-        ? `Cloud Telegram Bot Connected (Default Chat: ${state.defaultChatId || "Not set"})`
-        : "No Cloud Telegram Bot configured yet.";
-      document.getElementById("tgDefaultChat").value = state.defaultChatId || "";
+      // Emoji pickers
+      function populateEmoji(containerId, targetTextareaId) {
+        const box = $(containerId);
+        EMOJIS.forEach((em) => {
+          const b = el("button", { class: "emoji-btn", type: "button" }, em);
+          b.onclick = () => insertAtCursor($(targetTextareaId), em);
+          box.appendChild(b);
+        });
+      }
+      populateEmoji("schEmojiPicker", "schMessage");
+      populateEmoji("bcEmojiPicker", "bcMessage");
 
-      // Schedules
-      const sList = document.getElementById("schedulesList");
-      clearEl(sList);
-      if (!state.schedules?.length) {
-        const empty = document.createElement("p");
-        empty.className = "muted";
-        empty.textContent = "No cloud schedules yet. Create one above or sync from the Android app.";
-        sList.append(empty);
-      } else {
-        for (const item of state.schedules) {
-          const box = document.createElement("div");
-          box.className = "card";
-          const title = document.createElement("strong");
-          title.textContent = `${item.title} (${String(item.startHour).padStart(2, "0")}:${String(item.startMinute).padStart(2, "0")} • every ${item.intervalValue} ${item.intervalUnit})`;
-          const msg = document.createElement("p");
-          msg.className = "muted";
-          msg.textContent = item.message;
-          const meta = document.createElement("div");
-          meta.className = "muted";
-          meta.textContent = `Status: ${item.enabled ? "Enabled" : "Paused"} • Last Cloud Run: ${item.lastCloudRunStatus || "Pending"}`;
-          const actions = document.createElement("div");
-          actions.className = "row";
-          actions.style.marginTop = "10px";
-          const delBtn = document.createElement("button");
-          delBtn.className = "danger";
-          delBtn.textContent = "Delete";
-          delBtn.onclick = async () => {
-            await api(`/api/schedules/${encodeURIComponent(item.id)}`, { method: "DELETE" });
-            showToast("Schedule deleted from cloud.");
-            await loadData();
+      // Weekday chips
+      renderWeekdayChips();
+
+      // Calendar header
+      const ch = $("calHeaderRow");
+      ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].forEach((d) => {
+        ch.appendChild(el("div", { class: "cal-head" }, d));
+      });
+    }
+
+    function renderWeekdayChips() {
+      const wrap = $("weekdayChips");
+      wrap.innerHTML = "";
+      WEEKDAYS.forEach((w) => {
+        const chip = el("button", {
+          type: "button",
+          class: activeDaysSet.has(w.n) ? "btn btn-sm" : "btn btn-ghost btn-sm"
+        }, w.l);
+        chip.onclick = () => {
+          if (activeDaysSet.has(w.n)) activeDaysSet.delete(w.n);
+          else activeDaysSet.add(w.n);
+          renderWeekdayChips();
+        };
+        wrap.appendChild(chip);
+      });
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+      document.querySelectorAll("section[id^='tab-']").forEach((s) => s.classList.add("hidden"));
+      const sec = $(`tab-${name}`);
+      if (sec) sec.classList.remove("hidden");
+    }
+
+    function formatIsoDate(y, m, d) {
+      return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    }
+
+    function renderCalendar() {
+      const monthLabel = new Date(calYear, calMonth, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+      $("calMonthLabel").textContent = monthLabel;
+      const grid = $("calGrid");
+      grid.innerHTML = "";
+
+      const firstDay = new Date(calYear, calMonth, 1);
+      const startOffset = (firstDay.getDay() + 6) % 7; // Mon=0
+      const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+      const today = new Date();
+      const todayIso = formatIsoDate(today.getFullYear(), today.getMonth(), today.getDate());
+
+      const schedules = state?.schedules || [];
+      const holidaysByDate = new Map((state?.holidays || []).map((h) => [h.dateIso, h]));
+
+      for (let i = 0; i < startOffset; i++) {
+        grid.appendChild(el("div", { class: "cal-day empty" }));
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = formatIsoDate(calYear, calMonth, d);
+        const jsDay = new Date(calYear, calMonth, d).getDay();
+        const isoDow = jsDay === 0 ? 7 : jsDay;
+        const holiday = holidaysByDate.get(iso);
+
+        const dateSchedules = schedules.filter((s) => s.enabled && s.scheduleDateIso === iso);
+        const recurringSchedules = schedules.filter((s) => {
+          if (!s.enabled || s.scheduleDateIso) return false;
+          const days = String(s.activeDaysCsv || "1,2,3,4,5,6,7").split(",").map(Number);
+          return days.includes(isoDow);
+        });
+
+        const cls = ["cal-day"];
+        if (iso === todayIso) cls.push("today");
+        if (iso === selectedCalDate) cls.push("selected");
+        if (holiday) cls.push("holiday");
+
+        const cell = el("button", { type: "button", class: cls.join(" ") });
+        cell.appendChild(el("div", { style: "font-size:12px;font-weight:700;" }, d));
+
+        const dots = el("div", { class: "cal-dots" });
+        if (recurringSchedules.length > 0) {
+          dots.appendChild(el("span", { class: "dot sch", title: `${recurringSchedules.length} recurring` }));
+        }
+        if (dateSchedules.length > 0) {
+          dots.appendChild(el("span", { class: "dot date", title: `${dateSchedules.length} date-specific` }));
+        }
+        if (holiday) {
+          dots.appendChild(el("span", { class: "dot hol", title: holiday.label }));
+        }
+        cell.appendChild(dots);
+
+        cell.onclick = () => {
+          selectedCalDate = selectedCalDate === iso ? "" : iso;
+          if (selectedCalDate) {
+            $("schDate").value = selectedCalDate;
+            $("btnClearCalFilter").classList.remove("hidden");
+            const parts = [];
+            if (holiday) parts.push(`Holiday: ${holiday.label}`);
+            if (dateSchedules.length) parts.push(`${dateSchedules.length} specific-date schedule(s)`);
+            if (recurringSchedules.length) parts.push(`${recurringSchedules.length} recurring schedule(s)`);
+            $("calSelectedDetail").textContent = `${selectedCalDate}: ${parts.length ? parts.join(" • ") : "No schedules yet — date pre-filled in composer!"}`;
+          } else {
+            $("btnClearCalFilter").classList.add("hidden");
+            $("calSelectedDetail").textContent = "";
+          }
+          renderCalendar();
+          renderSchedules();
+        };
+        grid.appendChild(cell);
+      }
+    }
+
+    function appendActionButton(inputEl, label) {
+      const cleanLabel = String(label || "").trim();
+      if (!cleanLabel) return;
+      const slug = cleanLabel.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "ack";
+      const existing = String(inputEl.value || "")
+        .split("|")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const already = existing.some((item) => item.split("||")[0].trim().toLowerCase() === cleanLabel.toLowerCase());
+      if (already) {
+        toast(`"${cleanLabel}" button already added.`);
+        return;
+      }
+      if (existing.length >= 6) {
+        toast("Maximum 6 action buttons allowed.");
+        return;
+      }
+      existing.push(`${cleanLabel}||${slug}`);
+      inputEl.value = existing.join("|");
+    }
+
+    async function downloadAuthedFile(url, filename) {
+      if (!auth?.currentUser) throw new Error("Sign in first.");
+      idToken = await auth.currentUser.getIdToken();
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${idToken}` } });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `Download failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(objUrl);
+    }
+
+    function renderTemplatePickers() {
+      const allTpls = [...BUILTIN_TEMPLATES, ...(state?.templates || [])];
+      ["schTemplateSelect", "bcTemplateSelect"].forEach((selId) => {
+        const sel = $(selId);
+        sel.innerHTML = "";
+        sel.appendChild(el("option", { value: "" }, "— Pick an advanced template —"));
+        allTpls.forEach((t) => {
+          const opt = el("option", { value: t.id }, `[${t.category || "General"}] ${t.name}`);
+          sel.appendChild(opt);
+        });
+      });
+
+      const carousel = $("quickTemplatesCarousel");
+      if (carousel) {
+        carousel.innerHTML = "";
+        allTpls.slice(0, 8).forEach((t) => {
+          const btn = el("button", { class: "chip-btn", type: "button" }, `${t.name}`);
+          btn.onclick = () => {
+            $("schTitle").value = t.name;
+            $("schLabel").value = t.category || "";
+            $("schMessage").value = t.body || "";
+            $("schParseMode").value = t.parseMode || "NONE";
+            toast(`Loaded "${t.name}" into Schedule Composer.`);
           };
-          actions.append(delBtn);
-          box.append(title, msg, meta, actions);
-          sList.append(box);
+          carousel.appendChild(btn);
+        });
+      }
+    }
+
+    function findTemplateById(id) {
+      return [...BUILTIN_TEMPLATES, ...(state?.templates || [])].find((t) => t.id === id);
+    }
+
+    function renderGroupPickers() {
+      const groups = state?.groups || [];
+      const sel = $("schGroupPicker");
+      sel.innerHTML = "";
+      sel.appendChild(el("option", { value: "" }, "— Pick saved group / recipient —"));
+      groups.forEach((g) => {
+        const topicSuffix = Number(g.topicId) > 0 ? ` [Topic #${g.topicId}]` : "";
+        sel.appendChild(el("option", { value: g.id }, `${g.name}${topicSuffix} (${g.chatId})`));
+      });
+
+      const extraWrap = $("schExtraTargetsWrap");
+      if (extraWrap) {
+        const previouslyChecked = new Set(
+          Array.from(extraWrap.querySelectorAll("[data-sch-extra]:checked")).map((c) => c.value)
+        );
+        extraWrap.innerHTML = "";
+        if (!groups.length) {
+          extraWrap.appendChild(el("span", { class: "muted" }, "Save groups/individuals in Library to enable Multi-Target Fan-Out."));
+        } else {
+          groups.forEach((g) => {
+            const key = `${g.chatId}#${Number(g.topicId) || 0}`;
+            const lbl = el("label", { class: "check-chip" });
+            const cb = el("input", {
+              type: "checkbox",
+              value: key,
+              "data-sch-extra": "1",
+              "data-chat-id": g.chatId,
+              "data-topic-id": String(Number(g.topicId) || 0),
+              "data-name": g.name
+            });
+            if (previouslyChecked.has(key)) cb.checked = true;
+            lbl.appendChild(cb);
+            const topicTxt = Number(g.topicId) > 0 ? ` #${g.topicId}` : "";
+            lbl.appendChild(document.createTextNode(`${g.name}${topicTxt}`));
+            extraWrap.appendChild(lbl);
+          });
         }
       }
 
-      // Billing Plans
-      const b = state.billing || {};
-      document.getElementById("gatewayNote").textContent = b.razorpayEnabled
-        ? "Available Indian gateways: Direct UPI (0% Fee), PayU India, Razorpay."
-        : "Active Indian gateways: Zero-Fee Direct UPI & PayU India. (Razorpay is disabled for now and will be enabled in a future update.)";
+      const bcWrap = $("bcGroupCheckboxes");
+      bcWrap.innerHTML = "";
+      if (!groups.length) {
+        bcWrap.appendChild(el("span", { class: "muted" }, "No saved recipients yet. Add them in the Library tab or detect chats in Cloud Bot Setup."));
+      } else {
+        groups.forEach((g) => {
+          const lbl = el("label", { class: "check-chip" });
+          const cb = el("input", {
+            type: "checkbox",
+            value: g.chatId,
+            "data-bc-target": "1",
+            "data-target-type": g.targetType || "GROUP",
+            "data-topic-id": String(Number(g.topicId) || 0),
+            "data-name": g.name
+          });
+          lbl.appendChild(cb);
+          const topicTxt = Number(g.topicId) > 0 ? ` • Topic #${g.topicId}` : "";
+          lbl.appendChild(document.createTextNode(`${g.name} (${g.chatId}${topicTxt})`));
+          bcWrap.appendChild(lbl);
+        });
+      }
+    }
 
-      const pGrid = document.getElementById("plansGrid");
-      clearEl(pGrid);
-      for (const plan of state.plans || []) {
-        if (Number(plan.priceInr || 0) <= 0) continue;
-        const card = document.createElement("div");
-        card.className = "card";
-        const name = document.createElement("h4");
-        name.style.margin = "0 0 6px";
-        name.textContent = `${plan.name} — ₹${plan.priceInr} / ${plan.durationDays}d`;
-        const tag = document.createElement("p");
-        tag.className = "muted";
-        tag.textContent = plan.tagline || "";
-        const row = document.createElement("div");
-        row.className = "row";
-        if (b.upiEnabled !== false) {
-          const upiBtn = document.createElement("button");
-          upiBtn.className = "ok";
-          upiBtn.textContent = "Pay via UPI (0% Fee)";
-          upiBtn.onclick = () => startUpiCheckout(plan.id);
-          row.append(upiBtn);
+    function loadScheduleIntoComposer(s) {
+      $("composerHeading").textContent = `Edit Schedule: ${s.title}`;
+      $("btnResetSchedule").classList.remove("hidden");
+      $("schEditId").value = s.id || "";
+      $("schEditLocalId").value = s.localId || "";
+      $("schType").value = s.scheduleType || "REMINDER";
+      $("schLabel").value = s.label || "";
+      $("schTitle").value = s.title || "";
+      $("schMessage").value = s.message || "";
+      $("schDate").value = s.scheduleDateIso || "";
+      $("schHour").value = s.startHour ?? 9;
+      $("schMinute").value = s.startMinute ?? 0;
+      $("schIntervalVal").value = s.intervalValue ?? 1;
+      $("schIntervalUnit").value = s.intervalUnit || "DAYS";
+      $("schParseMode").value = s.parseMode || "NONE";
+      $("schChatId").value = s.chatIdOverride || "";
+      $("schTopicId").value = s.messageThreadId ? String(s.messageThreadId) : "";
+      $("schActionButtons").value = s.actionButtonsSerialized || "";
+      $("schPollOptions").value = String(s.pollOptionsSerialized || "").replace(/\|/g, "\n");
+      $("schPollAnon").checked = s.pollIsAnonymous !== false;
+      $("schPollMulti").checked = Boolean(s.pollAllowsMultipleAnswers);
+      $("schAutoNudge").checked = Boolean(s.autoNudgeEnabled);
+      $("schNudgeDelay").value = String(s.nudgeDelayMinutes || 60);
+      $("schManagerSummaryChat").value = s.managerSummaryChatId || "";
+      $("schNudgeMessage").value = s.nudgeMessage || "Friendly reminder: Please reply with your update for {{schedule}} when you have a moment!";
+      $("schSilent").checked = Boolean(s.silentNotification);
+      $("schAutoPin").checked = Boolean(s.autoPin);
+      $("schDeletePrev").checked = Boolean(s.deletePreviousMessage);
+      $("schEnabled").checked = s.enabled !== false;
+
+      const extraKeys = new Set(
+        (Array.isArray(s.extraChatTargets) ? s.extraChatTargets : []).map(
+          (t) => `${String(t.chatId || "").trim()}#${Number(t.topicId) || 0}`
+        )
+      );
+      document.querySelectorAll("[data-sch-extra]").forEach((cb) => {
+        cb.checked = extraKeys.has(cb.value);
+      });
+
+      activeDaysSet = new Set(String(s.activeDaysCsv || "1,2,3,4,5").split(",").map(Number).filter(Boolean));
+      renderWeekdayChips();
+      toggleModeFields();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function resetScheduleComposer() {
+      $("composerHeading").textContent = "Create Cloud Schedule";
+      $("btnResetSchedule").classList.add("hidden");
+      $("schEditId").value = "";
+      $("schEditLocalId").value = "";
+      $("schType").value = "REMINDER";
+      $("schLabel").value = "";
+      $("schTitle").value = "";
+      $("schMessage").value = "";
+      $("schDate").value = selectedCalDate || "";
+      $("schHour").value = 9;
+      $("schMinute").value = 0;
+      $("schIntervalVal").value = 1;
+      $("schIntervalUnit").value = "DAYS";
+      $("schParseMode").value = "NONE";
+      $("schChatId").value = "";
+      $("schTopicId").value = "";
+      $("schGroupPicker").value = "";
+      $("schActionButtons").value = "";
+      $("schPollOptions").value = "";
+      $("schAutoNudge").checked = false;
+      $("schNudgeDelay").value = "60";
+      $("schManagerSummaryChat").value = "";
+      $("schNudgeMessage").value = "Friendly reminder: Please reply with your update for {{schedule}} when you have a moment!";
+      $("schSilent").checked = false;
+      $("schAutoPin").checked = false;
+      $("schDeletePrev").checked = false;
+      $("schEnabled").checked = true;
+      document.querySelectorAll("[data-sch-extra]").forEach((cb) => { cb.checked = false; });
+      activeDaysSet = new Set([1, 2, 3, 4, 5]);
+      renderWeekdayChips();
+      toggleModeFields();
+    }
+
+    function toggleModeFields() {
+      const mode = $("schType").value;
+      $("pollFieldsWrap").classList.toggle("hidden", mode !== "POLL");
+      $("reportCollectorWrap").classList.toggle("hidden", mode !== "REPORT_COLLECTOR");
+    }
+
+    function renderSchedules() {
+      const list = $("schedulesList");
+      list.innerHTML = "";
+      const q = ($("schSearch").value || "").trim().toLowerCase();
+      let items = state?.schedules || [];
+      if (q) {
+        items = items.filter((s) =>
+          `${s.title} ${s.label || ""} ${s.message || ""}`.toLowerCase().includes(q)
+        );
+      }
+      if (selectedCalDate) {
+        const jsDay = new Date(`${selectedCalDate}T00:00:00`).getDay();
+        const isoDow = jsDay === 0 ? 7 : jsDay;
+        items = items.filter((s) => {
+          if (s.scheduleDateIso) return s.scheduleDateIso === selectedCalDate;
+          return String(s.activeDaysCsv || "1,2,3,4,5,6,7").split(",").map(Number).includes(isoDow);
+        });
+      }
+      $("schCount").textContent = String(items.length);
+
+      if (!items.length) {
+        list.appendChild(el("p", { class: "muted" }, "No schedules match. Create one on the right — it syncs instantly to your Android app!"));
+        return;
+      }
+
+      items.forEach((s) => {
+        const card = el("div", { class: "item" });
+        const top = el("div", { class: "row-between" });
+        const left = el("div", { class: "row" });
+        left.appendChild(el("strong", {}, s.title));
+        if (s.label) left.appendChild(el("span", { class: "pill info" }, `#${s.label}`));
+        if (s.scheduleType && s.scheduleType !== "REMINDER") {
+          left.appendChild(el("span", { class: "pill warn" }, s.scheduleType));
+        }
+        left.appendChild(el("span", { class: s.enabled ? "pill" : "pill danger" }, s.enabled ? "ACTIVE" : "PAUSED"));
+        if (s.skipNextRun) {
+          left.appendChild(el("span", { class: "pill warn" }, "SKIP NEXT"));
+        }
+        top.appendChild(left);
+
+        const timeStr = `${String(s.startHour ?? 9).padStart(2, "0")}:${String(s.startMinute ?? 0).padStart(2, "0")}`;
+        const timingBadge = s.scheduleDateIso
+          ? `Date: ${s.scheduleDateIso} at ${timeStr}`
+          : `${timeStr} • Every ${s.intervalValue || 1} ${s.intervalUnit || "DAYS"}`;
+        top.appendChild(el("span", { class: "muted", style: "font-size:12px;" }, timingBadge));
+        card.appendChild(top);
+
+        card.appendChild(el("p", { class: "muted", style: "margin:8px 0;white-space:pre-wrap;" }, String(s.message || "").slice(0, 220)));
+
+        const meta = [];
+        if (s.chatIdOverride) meta.push(`Chat: ${s.chatIdOverride}`);
+        if (Number(s.messageThreadId) > 0) meta.push(`Topic #${s.messageThreadId}`);
+        if (Array.isArray(s.extraChatTargets) && s.extraChatTargets.length) {
+          meta.push(`+${s.extraChatTargets.length} extra target(s)`);
+        }
+        if (s.parseMode && s.parseMode !== "NONE") meta.push(`Mode: ${s.parseMode}`);
+        if (s.autoNudgeEnabled) meta.push(`Auto-Nudge (${s.nudgeDelayMinutes || 60}m)`);
+        if (s.deletePreviousMessage) meta.push("Auto-Delete Prev");
+        if (s.lastCloudRunStatus) meta.push(`Last Cloud Run: ${s.lastCloudRunStatus}`);
+        if (meta.length) {
+          card.appendChild(el("div", { class: "muted", style: "font-size:11.5px;margin-bottom:8px;" }, meta.join(" • ")));
+        }
+
+        const actions = el("div", { class: "row" });
+        const bEdit = el("button", { class: "btn btn-ghost btn-sm" }, "Edit");
+        bEdit.onclick = () => loadScheduleIntoComposer(s);
+
+        const bSend = el("button", { class: "btn btn-sm" }, "Send Now");
+        bSend.onclick = async () => {
+          try {
+            const res = await api(`/api/schedules/${encodeURIComponent(s.id)}/send-now`, { method: "POST" });
+            toast(res.message || "Sent!");
+            await refreshMe();
+          } catch (e) { toast(e.message); }
+        };
+
+        const bSkip = el("button", { class: "btn btn-warn btn-sm" }, s.skipNextRun ? "Undo Skip" : "Skip Next");
+        bSkip.onclick = async () => {
+          try {
+            const res = await api(`/api/schedules/${encodeURIComponent(s.id)}/skip-next`, { method: "POST" });
+            toast(res.skipNextRun ? "Next run will be skipped once." : "Skip Next cleared.");
+            await refreshMe();
+          } catch (e) { toast(e.message); }
+        };
+
+        const bToggle = el("button", { class: "btn btn-ghost btn-sm" }, s.enabled ? "Pause" : "Resume");
+        bToggle.onclick = async () => {
+          try {
+            await api(`/api/schedules/${encodeURIComponent(s.id)}/toggle`, { method: "POST", body: JSON.stringify({ enabled: !s.enabled }) });
+            toast(s.enabled ? "Schedule paused." : "Schedule resumed.");
+            await refreshMe();
+          } catch (e) { toast(e.message); }
+        };
+
+        const bDel = el("button", { class: "btn btn-danger btn-sm" }, "Delete");
+        bDel.onclick = async () => {
+          try {
+            await api(`/api/schedules/${encodeURIComponent(s.id)}`, { method: "DELETE" });
+            toast("Schedule deleted & synced.");
+            await refreshMe();
+          } catch (e) { toast(e.message); }
+        };
+
+        actions.append(bEdit, bSend, bSkip, bToggle, bDel);
+        card.appendChild(actions);
+        list.appendChild(card);
+      });
+    }
+
+    function renderOpsHub() {
+      const reports = state?.collectedReports || [];
+      const acks = state?.ackRecords || [];
+      const polls = state?.pollRecords || [];
+      const members = (state?.teamMembers || []).filter((m) => m.isActive !== false);
+
+      // 1. Live Submission Tracker (Last 24h)
+      const tracker = $("submissionTrackerBox");
+      if (tracker) {
+        tracker.innerHTML = "";
+        if (!members.length) {
+          tracker.appendChild(el("div", { class: "muted" }, "Add active Team Members below to enable automatic submission tracking & 1-click nudging."));
+        } else {
+          const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+          const recentReports = reports.filter((r) => Number(r.receivedAt || 0) >= cutoff);
+          const submitted = [];
+          const pending = [];
+          members.forEach((m) => {
+            const matched = recentReports.some((r) => {
+              if (String(r.senderUserId || "") === String(m.telegramUserId || "")) return true;
+              if (m.username && r.senderUsername && r.senderUsername.toLowerCase() === m.username.toLowerCase()) return true;
+              return false;
+            });
+            if (matched) submitted.push(m);
+            else pending.push(m);
+          });
+
+          const pct = members.length ? Math.round((submitted.length / members.length) * 100) : 0;
+          const header = el("div", { class: "row-between", style: "margin-bottom:6px;" });
+          header.appendChild(el("strong", { style: "font-size:13px;" }, `Last 24h Report Submissions: ${submitted.length} / ${members.length} (${pct}%)`));
+          if (pending.length) {
+            const nudgeMissing = el("button", { class: "btn btn-warn btn-sm", type: "button" }, `Nudge ${pending.length} Missing Member(s)`);
+            nudgeMissing.onclick = async () => {
+              try {
+                const res = await api("/api/ops/nudge", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    memberChatIds: pending.map((m) => m.telegramUserId),
+                    message: $("nudgeMsg").value.trim() || "Friendly reminder: Please submit your daily status report!"
+                  })
+                });
+                toast(`Nudged ${res.sent}/${res.total} missing members.`);
+                await refreshMe();
+              } catch (e) { toast(e.message); }
+            };
+            header.appendChild(nudgeMissing);
+          }
+          tracker.appendChild(header);
+
+          const barBg = el("div", { style: "height:8px;border-radius:999px;background:var(--surface2);overflow:hidden;margin-bottom:8px;" });
+          const barFill = el("div", { style: `height:100%;width:${pct}%;background:linear-gradient(90deg,var(--accent),var(--accent2));` });
+          barBg.appendChild(barFill);
+          tracker.appendChild(barBg);
+
+          const chips = el("div", { class: "row" });
+          submitted.forEach((m) => chips.appendChild(el("span", { class: "pill" }, `✓ ${m.name}`)));
+          pending.forEach((m) => chips.appendChild(el("span", { class: "pill warn" }, `Pending: ${m.name}`)));
+          tracker.appendChild(chips);
+        }
+      }
+
+      // 2. Collected Team Replies
+      $("reportsCount").textContent = String(reports.length);
+      const rList = $("collectedReportsList");
+      rList.innerHTML = "";
+      if (!reports.length) {
+        rList.appendChild(el("p", { class: "muted" }, "No replies synced yet. Click 'Sync Replies, Polls & Acks' above to pull new Telegram updates."));
+      } else {
+        reports.slice(0, 40).forEach((r) => {
+          const item = el("div", { class: "item" });
+          const top = el("div", { class: "row-between" });
+          const sender = `${r.senderName || "Member"}${r.senderUsername ? ` (@${r.senderUsername})` : ""}`;
+          top.appendChild(el("strong", {}, sender));
+          const dt = r.receivedAt ? new Date(Number(r.receivedAt)).toLocaleString("en-IN") : "";
+          top.appendChild(el("span", { class: "muted", style: "font-size:11.5px;" }, `${r.chatTitle || r.chatId || ""} • ${dt}`));
+          item.appendChild(top);
+          item.appendChild(el("div", { style: "margin-top:6px;white-space:pre-wrap;font-size:13px;" }, r.text || ""));
+          rList.appendChild(item);
+        });
+      }
+
+      // 3. Interactive Button Acks
+      $("acksCount").textContent = String(acks.length);
+      const aList = $("ackRecordsList");
+      aList.innerHTML = "";
+      if (!acks.length) {
+        aList.appendChild(el("p", { class: "muted" }, "No inline button clicks recorded yet. Add Action Buttons to a Schedule or Broadcast, then click Sync."));
+      } else {
+        acks.slice(0, 40).forEach((a) => {
+          const item = el("div", { class: "item" });
+          const top = el("div", { class: "row-between" });
+          const left = el("div", { class: "row" });
+          left.appendChild(el("strong", {}, a.senderName || "Member"));
+          left.appendChild(el("span", { class: "pill" }, a.actionLabel || "Acknowledged"));
+          top.appendChild(left);
+          const dt = a.timestampMs ? new Date(Number(a.timestampMs)).toLocaleString("en-IN") : "";
+          top.appendChild(el("span", { class: "muted", style: "font-size:11.5px;" }, dt));
+          item.appendChild(top);
+          if (a.messageSnippet) {
+            item.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-top:5px;" }, a.messageSnippet));
+          }
+          aList.appendChild(item);
+        });
+      }
+
+      // 4. Tracked Polls with Live Vote Bars
+      $("pollsCount").textContent = String(polls.length);
+      const pList = $("pollRecordsList");
+      pList.innerHTML = "";
+      if (!polls.length) {
+        pList.appendChild(el("p", { class: "muted" }, "No polls tracked yet. Send a poll above or schedule one, then click Sync to refresh live tallies."));
+      } else {
+        polls.forEach((p) => {
+          const item = el("div", { class: "item" });
+          const top = el("div", { class: "row-between" });
+          top.appendChild(el("strong", {}, p.question || "Telegram Poll"));
+          const right = el("div", { class: "row" });
+          right.appendChild(el("span", { class: p.isClosed ? "pill warn" : "pill info" }, `${p.totalVoterCount || 0} votes${p.isClosed ? " • CLOSED" : ""}`));
+          const del = el("button", { class: "btn btn-danger btn-sm", type: "button" }, "Delete");
+          del.onclick = async () => {
+            try {
+              await api(`/api/polls/${encodeURIComponent(p.id)}`, { method: "DELETE" });
+              toast("Poll record deleted.");
+              await refreshMe();
+            } catch (e) { toast(e.message); }
+          };
+          right.appendChild(del);
+          top.appendChild(right);
+          item.appendChild(top);
+
+          const total = Math.max(1, Number(p.totalVoterCount || 0));
+          (Array.isArray(p.options) ? p.options : []).forEach((opt) => {
+            const votes = Number(opt.voterCount || 0);
+            const pct = Number(p.totalVoterCount || 0) > 0 ? Math.round((votes / total) * 100) : 0;
+            const row = el("div", { style: "margin-top:6px;" });
+            const lbl = el("div", { class: "row-between", style: "font-size:12px;" });
+            lbl.appendChild(el("span", {}, opt.text || "Option"));
+            lbl.appendChild(el("span", { class: "muted" }, `${votes} (${pct}%)`));
+            row.appendChild(lbl);
+            const bar = el("div", { style: "height:6px;border-radius:999px;background:#0b1424;overflow:hidden;margin-top:3px;" });
+            bar.appendChild(el("div", { style: `height:100%;width:${pct}%;background:var(--accent);` }));
+            row.appendChild(bar);
+            item.appendChild(row);
+          });
+          pList.appendChild(item);
+        });
+      }
+    }
+
+    function renderLibrary() {
+      // Groups
+      const gList = $("groupsList");
+      gList.innerHTML = "";
+      (state?.groups || []).forEach((g) => {
+        const row = el("div", { class: "item" });
+        const top = el("div", { class: "row-between" });
+        top.appendChild(el("strong", {}, g.name));
+        top.appendChild(el("span", { class: "pill info" }, g.targetType || "GROUP"));
+        row.appendChild(top);
+        const subLine = Number(g.topicId) > 0
+          ? `${g.chatId} • Topic #${g.topicId}${g.topicName ? ` (${g.topicName})` : ""}`
+          : g.chatId;
+        row.appendChild(el("div", { class: "muted", style: "margin:4px 0 8px;font-size:12px;" }, subLine));
+        const acts = el("div", { class: "row" });
+        const editBtn = el("button", { class: "btn btn-ghost btn-sm", type: "button" }, "Edit");
+        editBtn.onclick = () => {
+          $("grpEditId").value = g.id || "";
+          $("grpName").value = g.name || "";
+          $("grpChatId").value = g.chatId || "";
+          $("grpType").value = g.targetType || "GROUP";
+          $("grpTopicId").value = Number(g.topicId) > 0 ? String(g.topicId) : "";
+          $("grpTopicName").value = g.topicName || "";
+          $("btnCancelEditGroup").classList.remove("hidden");
+        };
+        const del = el("button", { class: "btn btn-danger btn-sm", type: "button" }, "Remove");
+        del.onclick = async () => {
+          await api(`/api/groups/${encodeURIComponent(g.id)}`, { method: "DELETE" });
+          toast("Recipient removed.");
+          await refreshMe();
+        };
+        acts.append(editBtn, del);
+        row.appendChild(acts);
+        gList.appendChild(row);
+      });
+
+      // Templates
+      const tList = $("templatesList");
+      tList.innerHTML = "";
+      (state?.templates || []).forEach((t) => {
+        const row = el("div", { class: "item" });
+        const top = el("div", { class: "row-between" });
+        top.appendChild(el("strong", {}, t.name));
+        top.appendChild(el("span", { class: "pill" }, t.category || "General"));
+        row.appendChild(top);
+        row.appendChild(el("p", { class: "muted", style: "margin:6px 0;font-size:12px;white-space:pre-wrap;" }, String(t.body || "").slice(0, 140)));
+        const acts = el("div", { class: "row" });
+        const useBtn = el("button", { class: "btn btn-sm", type: "button" }, "Use in Schedule");
+        useBtn.onclick = () => {
+          $("schTitle").value = t.name;
+          $("schLabel").value = t.category || "";
+          $("schMessage").value = t.body || "";
+          $("schParseMode").value = t.parseMode || "NONE";
+          switchTab("schedules");
+          toast(`Loaded "${t.name}" into Schedule Composer.`);
+        };
+        const editBtn = el("button", { class: "btn btn-ghost btn-sm", type: "button" }, "Edit");
+        editBtn.onclick = () => {
+          $("tplEditId").value = t.id || "";
+          $("tplName").value = t.name || "";
+          $("tplCat").value = t.category || "";
+          $("tplMode").value = t.parseMode || "NONE";
+          $("tplBody").value = t.body || "";
+          $("btnCancelEditTemplate").classList.remove("hidden");
+        };
+        const delBtn = el("button", { class: "btn btn-danger btn-sm", type: "button" }, "Delete");
+        delBtn.onclick = async () => {
+          await api(`/api/templates/${encodeURIComponent(t.id)}`, { method: "DELETE" });
+          toast("Template deleted.");
+          await refreshMe();
+        };
+        acts.append(useBtn, editBtn, delBtn);
+        row.appendChild(acts);
+        tList.appendChild(row);
+      });
+
+      // Holidays
+      const hList = $("holidaysList");
+      hList.innerHTML = "";
+      (state?.holidays || []).forEach((h) => {
+        const row = el("div", { class: "item row-between" });
+        const info = el("div");
+        info.appendChild(el("strong", {}, h.label));
+        info.appendChild(el("div", { class: "muted", style: "font-size:12px;" }, h.dateIso));
+        const delBtn = el("button", { class: "btn btn-danger btn-sm" }, "Delete");
+        delBtn.onclick = async () => {
+          await api(`/api/holidays/${encodeURIComponent(h.id)}`, { method: "DELETE" });
+          toast("Holiday removed.");
+          await refreshMe();
+        };
+        row.append(info, delBtn);
+        hList.appendChild(row);
+      });
+    }
+
+    function renderTeamRoster() {
+      const wrap = $("teamRosterList");
+      wrap.innerHTML = "";
+      const members = state?.teamMembers || [];
+      if (!members.length) {
+        wrap.appendChild(el("p", { class: "muted" }, "No team members added yet."));
+        return;
+      }
+      members.forEach((m) => {
+        const isActive = m.isActive !== false;
+        const row = el("div", { class: "item row-between" });
+        const left = el("label", { class: "row", style: "margin:0;cursor:pointer;" });
+        const cb = el("input", { type: "checkbox", value: m.telegramUserId, "data-nudge-member": "1", style: "width:auto;" });
+        left.appendChild(cb);
+        const info = el("div");
+        const titleRow = el("div", { class: "row" });
+        titleRow.appendChild(el("strong", {}, `${m.name}${m.department ? ` (${m.department})` : ""}`));
+        titleRow.appendChild(el("span", { class: isActive ? "pill" : "pill danger" }, isActive ? "ACTIVE" : "PAUSED"));
+        info.appendChild(titleRow);
+        info.appendChild(el("div", { class: "muted", style: "font-size:12px;" }, `ID: ${m.telegramUserId}${m.username ? ` • @${m.username}` : ""}`));
+        left.appendChild(info);
+
+        const acts = el("div", { class: "row" });
+        const editBtn = el("button", { class: "btn btn-ghost btn-sm", type: "button" }, "Edit");
+        editBtn.onclick = () => {
+          $("memEditId").value = m.id || "";
+          $("memName").value = m.name || "";
+          $("memTgId").value = m.telegramUserId || "";
+          $("memUser").value = m.username || "";
+          $("memDept").value = m.department || "";
+          $("btnCancelEditMember").classList.remove("hidden");
+        };
+        const toggleBtn = el("button", { class: "btn btn-ghost btn-sm", type: "button" }, isActive ? "Pause" : "Activate");
+        toggleBtn.onclick = async () => {
+          await api("/api/team-members", {
+            method: "POST",
+            body: JSON.stringify({
+              id: m.id,
+              name: m.name,
+              telegramUserId: m.telegramUserId,
+              username: m.username || "",
+              department: m.department || "",
+              isActive: !isActive
+            })
+          });
+          toast(isActive ? `${m.name} paused from tracking.` : `${m.name} activated.`);
+          await refreshMe();
+        };
+        const delBtn = el("button", { class: "btn btn-danger btn-sm", type: "button" }, "Remove");
+        delBtn.onclick = async () => {
+          await api(`/api/team-members/${encodeURIComponent(m.id)}`, { method: "DELETE" });
+          toast("Member removed.");
+          await refreshMe();
+        };
+        acts.append(editBtn, toggleBtn, delBtn);
+        row.append(left, acts);
+        wrap.appendChild(row);
+      });
+    }
+
+    function renderLogs() {
+      const all = state?.logs || [];
+      const sent = all.filter((l) => l.status === "SENT").length;
+      const failed = all.filter((l) => l.status === "FAILED").length;
+      const skipped = all.filter((l) => l.status === "SKIPPED").length;
+      $("kpiTotal").textContent = String(all.length);
+      $("kpiSent").textContent = String(sent);
+      $("kpiFailed").textContent = String(failed);
+      $("kpiSkipped").textContent = String(skipped);
+
+      const statusFilter = $("logFilterStatus").value;
+      const q = ($("logSearch").value || "").trim().toLowerCase();
+      const filtered = all.filter((l) => {
+        if (statusFilter !== "ALL" && l.status !== statusFilter) return false;
+        if (q && !`${l.scheduleTitle} ${l.chatId} ${l.detail} ${l.messagePreview}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const tbody = $("logsTableBody");
+      tbody.innerHTML = "";
+      if (!filtered.length) {
+        const tr = el("tr");
+        const td = el("td", { colspan: 5, class: "muted" }, "No delivery logs recorded yet.");
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+      filtered.forEach((l) => {
+        const tr = el("tr");
+        const dt = l.timestampMs ? new Date(Number(l.timestampMs)).toLocaleString("en-IN") : "—";
+        tr.appendChild(el("td", {}, dt));
+        tr.appendChild(el("td", {}, l.scheduleTitle || "Schedule"));
+        tr.appendChild(el("td", {}, l.chatId || "—"));
+        const stTd = el("td");
+        const pillCls = l.status === "SENT" ? "pill" : l.status === "FAILED" ? "pill danger" : "pill warn";
+        stTd.appendChild(el("span", { class: pillCls }, l.status || "SENT"));
+        tr.appendChild(stTd);
+        const detTd = el("td");
+        detTd.appendChild(el("div", {}, l.detail || ""));
+        if (l.messagePreview) {
+          detTd.appendChild(el("div", { class: "muted", style: "font-size:11.5px;margin-top:2px;" }, String(l.messagePreview).slice(0, 120)));
+        }
+        tr.appendChild(detTd);
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderBilling() {
+      const b = state?.billing || {};
+      $("merchantUpiVpaPill").textContent = b.upiVpa ? `UPI ID: ${b.upiVpa}` : "UPI ID: Configure in Admin Portal";
+      const qrSlot = $("merchantQrVisuals");
+      qrSlot.innerHTML = "";
+      if (isSafeImageDataUrl(b.upiQrImageDataUrl)) {
+        const c = buildQrCard(b.upiQrImageDataUrl, `${b.merchantName || "Merchant"} Official UPI QR`);
+        if (c) qrSlot.appendChild(c);
+      }
+      if (isSafeImageDataUrl(b.merchantUpiQrDataUrl)) {
+        const c = buildQrCard(b.merchantUpiQrDataUrl, `Scan UPI (${b.upiVpa})`);
+        if (c) qrSlot.appendChild(c);
+      }
+      if (!qrSlot.children.length) {
+        qrSlot.appendChild(el("span", { class: "muted" }, "Admin has not uploaded a QR image or set a UPI ID yet."));
+      }
+
+      // Plans
+      const plansGrid = $("plansGrid");
+      plansGrid.innerHTML = "";
+      (state?.plans || []).forEach((p) => {
+        const card = el("div", { class: "item" });
+        card.appendChild(el("strong", { style: "font-size:15px;" }, p.name));
+        card.appendChild(el("div", { style: "font-size:24px;font-weight:800;margin:6px 0;" }, `₹${p.priceInr}`));
+        card.appendChild(el("p", { class: "muted", style: "margin:0 0 8px;" }, `${p.durationDays} days • ${p.tagline || ""}`));
+        const feats = String(p.featuresCsv || "").split("|").filter(Boolean);
+        feats.forEach((f) => card.appendChild(el("div", { class: "muted", style: "font-size:12px;" }, `✓ ${f}`)));
+
+        const row = el("div", { class: "row", style: "margin-top:12px;" });
+        if (b.upiEnabled !== false && (b.upiVpa || b.upiQrImageDataUrl)) {
+          const btnUpi = el("button", { class: "btn btn-sm" }, "Pay via UPI QR");
+          btnUpi.onclick = () => startUpiCheckout(p.id);
+          row.appendChild(btnUpi);
         }
         if (b.payuEnabled !== false) {
-          const payuBtn = document.createElement("button");
-          payuBtn.textContent = "Pay via PayU India";
-          payuBtn.onclick = () => startPayuCheckout(plan.id);
-          row.append(payuBtn);
+          const btnPayu = el("button", { class: "btn btn-ghost btn-sm" }, "Pay via PayU India");
+          btnPayu.onclick = () => startPayuCheckout(p.id);
+          row.appendChild(btnPayu);
         }
-        card.append(name, tag, row);
-        pGrid.append(card);
-      }
+        card.appendChild(row);
+        plansGrid.appendChild(card);
+      });
 
       // Orders
-      const oList = document.getElementById("ordersList");
-      clearEl(oList);
-      if (!state.orders?.length) {
-        const empty = document.createElement("p");
-        empty.className = "muted";
-        empty.textContent = "No payment orders yet.";
-        oList.append(empty);
+      const oList = $("ordersList");
+      oList.innerHTML = "";
+      const orders = state?.orders || [];
+      if (!orders.length) {
+        oList.appendChild(el("p", { class: "muted" }, "No payment orders yet."));
       } else {
-        for (const o of state.orders) {
-          const row = document.createElement("div");
-          row.className = "muted";
-          row.style.padding = "8px 0";
-          row.style.borderBottom = "1px solid #24324d";
-          row.textContent = `${o.planName} • ₹${o.amountInr} • ${o.gateway} • ${o.status}${o.gatewayRef ? ` • Ref: ${o.gatewayRef}` : ""}`;
-          oList.append(row);
-        }
+        orders.forEach((o) => {
+          const row = el("div", { class: "item row-between" });
+          const left = el("div");
+          left.appendChild(el("strong", {}, `${o.planName} — ₹${o.amountInr}`));
+          left.appendChild(el("div", { class: "muted", style: "font-size:12px;" }, `${o.gateway} • Ref: ${o.gatewayRef || o.gatewayOrderId || "—"}`));
+          const cls = o.status === "APPROVED" ? "pill" : o.status === "REJECTED" ? "pill danger" : "pill warn";
+          row.append(left, el("span", { class: cls }, o.status));
+          oList.appendChild(row);
+        });
       }
     }
 
     async function startUpiCheckout(planId) {
       try {
         const res = await api("/api/payments/upi/init", { method: "POST", body: JSON.stringify({ planId }) });
-        activeUpiOrderId = res.orderId;
-        document.getElementById("upiBox").classList.remove("hidden");
-        document.getElementById("upiInstructions").textContent =
-          `Pay ₹${res.amountInr} to UPI ID ${res.upiVpa} (Ref: ${res.gatewayOrderId}), then enter the 12-digit UTR below.`;
-        const link = document.getElementById("upiPayLink");
-        link.href = res.upiLink.startsWith("upi://") ? res.upiLink : "#";
-        showToast("Direct UPI order created.");
-      } catch (e) { showToast(e.message); }
+        activeUpiOrder = res;
+        $("upiBox").classList.remove("hidden");
+        $("upiInstructions").textContent = `Scan QR or pay ₹${res.amountInr} for ${res.planName} to ${res.upiVpa || "Merchant UPI"}, then submit your 12-digit UTR below.`;
+        $("upiDeepLinkBtn").href = res.upiLink || "#";
+        $("upiDeepLinkBtn").classList.toggle("hidden", !res.upiLink);
+
+        const slot = $("upiOrderQrSlot");
+        slot.innerHTML = "";
+        if (isSafeImageDataUrl(res.upiQrDataUrl)) {
+          const c = buildQrCard(res.upiQrDataUrl, `Pay ₹${res.amountInr} (Auto-filled QR)`);
+          if (c) slot.appendChild(c);
+        }
+        if (isSafeImageDataUrl(res.uploadedQrImageDataUrl)) {
+          const c = buildQrCard(res.uploadedQrImageDataUrl, "Admin Uploaded UPI QR");
+          if (c) slot.appendChild(c);
+        }
+        $("upiBox").scrollIntoView({ behavior: "smooth" });
+      } catch (e) { toast(e.message); }
     }
 
     async function startPayuCheckout(planId) {
       try {
         const res = await api("/api/payments/payu/init", { method: "POST", body: JSON.stringify({ planId }) });
-        if (!res.actionUrl.startsWith("https://")) throw new Error("Invalid PayU URL");
         const form = document.createElement("form");
         form.method = "POST";
         form.action = res.actionUrl;
-        for (const [k, v] of Object.entries(res.fields || {})) {
+        Object.entries(res.fields || {}).forEach(([k, v]) => {
           const inp = document.createElement("input");
           inp.type = "hidden";
           inp.name = k;
           inp.value = String(v);
-          form.append(inp);
-        }
-        document.body.append(form);
+          form.appendChild(inp);
+        });
+        document.body.appendChild(form);
         form.submit();
-      } catch (e) { showToast(e.message); }
+      } catch (e) { toast(e.message); }
     }
 
-    async function loadData() {
+    function renderAll() {
+      const sub = state.subscription || {};
+      const status = String(sub.subscriptionStatus || "TRIAL").toUpperCase();
+      $("statusPill").textContent = status;
+      $("statusPill").className = status === "ACTIVE" ? "pill" : status === "TRIAL" ? "pill warn" : "pill danger";
+      $("groupPill").textContent = sub.userGroupName || "Starter Clients";
+      $("syncPill").textContent = state.isSchedulerPaused
+        ? "Scheduler PAUSED"
+        : `Synced (${state.email || state.uid.slice(0, 8)})`;
+      $("syncPill").className = state.isSchedulerPaused ? "pill warn" : "pill";
+
+      const pauseBtn = $("btnGlobalPause");
+      if (pauseBtn) {
+        pauseBtn.textContent = state.isSchedulerPaused ? "Resume All" : "Pause All";
+        pauseBtn.className = state.isSchedulerPaused ? "btn btn-sm" : "btn btn-warn btn-sm";
+      }
+
+      const exp = sub.expiresAtEpochMs ? new Date(Number(sub.expiresAtEpochMs)).toLocaleDateString("en-IN") : "—";
+      $("planMeta").textContent = `${sub.planName || "Starter Trial"} • Valid until ${exp}`;
+      $("entitlementLine").textContent =
+        `Web: ${sub.webAccessEnabled ? "ON" : "OFF"} • Mobile: ${sub.mobileAccessEnabled !== false ? "ON" : "OFF"} • Broadcast: ${sub.broadcastEnabled !== false ? "ON" : "OFF"} • Polls: ${sub.reportsPollsEnabled !== false ? "ON" : "OFF"} • Limits: ${sub.maxSchedules || 3} schedules / ${sub.maxBroadcastTargets || 5} targets`;
+
+      $("botDefaultChatId").value = state.defaultChatId || "";
+      $("botStatusText").textContent = state.telegramConfigured
+        ? `Cloud Telegram Bot Token is configured${state.botUsername ? ` (@${state.botUsername})` : ""} and synced with your Android app.`
+        : "No Cloud Bot Token saved yet. Add your @BotFather token above.";
+
+      const vBadge = $("verifiedBotBadge");
+      if (vBadge) {
+        if (state.botUsername) {
+          vBadge.textContent = `Verified @${state.botUsername}`;
+          vBadge.classList.remove("hidden");
+        } else if (state.telegramConfigured) {
+          vBadge.textContent = "Token Saved";
+          vBadge.classList.remove("hidden");
+        } else {
+          vBadge.classList.add("hidden");
+        }
+      }
+
+      renderTemplatePickers();
+      renderGroupPickers();
+      renderCalendar();
+      renderSchedules();
+      renderOpsHub();
+      renderLibrary();
+      renderTeamRoster();
+      renderLogs();
+      renderBilling();
+    }
+
+    async function refreshMe() {
       state = await api("/api/me");
       renderAll();
     }
 
-    document.querySelectorAll(".tab").forEach((btn) => {
-      btn.onclick = () => {
-        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        const target = btn.dataset.tab;
-        ["schedules", "broadcast", "bot", "billing"].forEach((t) => {
-          document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== target);
-        });
+    function showAuthError(code, rawMessage) {
+      const box = $("authErrorBox");
+      box.innerHTML = "";
+      box.classList.remove("hidden");
+      const host = window.location.hostname;
+      const projectId = cfg.projectId || "gen-lang-client-0184340009";
+      const title = el("div", { style: "font-weight:700;margin-bottom:6px;color:#fff;" }, `Google Sign-In could not complete (${code || "error"})`);
+      box.appendChild(title);
+
+      if (code === "auth/unauthorized-domain") {
+        box.appendChild(el("div", {}, `This domain (${host}) is not yet listed in Firebase Authentication -> Settings -> Authorized domains. Firebase immediately closes the sign-in popup until this domain is added.`));
+        const row = el("div", { class: "row", style: "margin-top:10px;" });
+        const copyBtn = el("button", { class: "btn btn-sm", type: "button" }, `Copy Domain: ${host}`);
+        copyBtn.onclick = async () => {
+          try { await navigator.clipboard.writeText(host); toast(`Copied ${host}`); } catch { toast(host); }
+        };
+        const openConsole = el("a", {
+          class: "btn btn-ghost btn-sm",
+          href: `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/authentication/settings`,
+          target: "_blank",
+          rel: "noopener noreferrer"
+        }, "Open Firebase Authorized Domains");
+        row.appendChild(copyBtn);
+        row.appendChild(openConsole);
+        box.appendChild(row);
+      } else if (code === "auth/invalid-api-key" || code === "auth/missing-config") {
+        box.appendChild(el("div", {}, "Firebase Web API Key or App ID is missing or invalid on this Cloud Run service. Re-run bash cloud-deploy/deploy.sh with your Firebase Web App credentials from Firebase Console -> Project Settings -> Your apps."));
+      } else if (code === "auth/operation-not-allowed") {
+        box.appendChild(el("div", {}, "Google Sign-In is disabled in Firebase Console. Enable it under Authentication -> Sign-in method -> Google."));
+      } else if (code === "auth/popup-blocked" || code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request" || code === "auth/internal-error") {
+        box.appendChild(el("div", {}, "Your browser blocked or closed the Google Sign-In popup before completion. Click 'Sign in via Full-Page Redirect (No Popup)' below — it works on mobile, Safari, and strict popup blockers."));
+        const row = el("div", { class: "row", style: "margin-top:10px;" });
+        const redirBtn = el("button", { class: "btn btn-sm", type: "button" }, "Sign in via Redirect Now");
+        redirBtn.onclick = signInGoogleRedirect;
+        row.appendChild(redirBtn);
+        box.appendChild(row);
+      } else {
+        box.appendChild(el("div", {}, rawMessage || "Unexpected authentication error. Try 'Sign in via Full-Page Redirect (No Popup)' below."));
+      }
+      toast(rawMessage || code || "Google Sign-In failed.");
+    }
+
+    function clearAuthError() {
+      const box = $("authErrorBox");
+      if (box) {
+        box.innerHTML = "";
+        box.classList.add("hidden");
+      }
+    }
+
+    let signInInProgress = false;
+
+    async function signInGoogleRedirect() {
+      clearAuthError();
+      if (!cfg.apiKey || !cfg.appId) {
+        showAuthError("auth/missing-config", "Firebase Web config is missing on server.");
+        return;
+      }
+      try {
+        toast("Redirecting to Google Sign-In...");
+        await signInWithRedirect(auth, provider);
+      } catch (e) {
+        showAuthError(e.code, e.message);
+      }
+    }
+
+    async function signInGoogle() {
+      if (signInInProgress) return;
+      clearAuthError();
+      if (!cfg.apiKey || !cfg.appId) {
+        showAuthError("auth/missing-config", "Firebase Web config is missing on server.");
+        return;
+      }
+      signInInProgress = true;
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (e) {
+        if (e.code === "auth/popup-blocked") {
+          toast("Popup blocked — switching to full-page Google Sign-In...");
+          try {
+            await signInWithRedirect(auth, provider);
+          } catch (re) {
+            showAuthError(re.code, re.message);
+          }
+        } else {
+          showAuthError(e.code, e.message);
+        }
+      } finally {
+        signInInProgress = false;
+      }
+    }
+
+    if (!cfg.apiKey || !cfg.appId || !auth) {
+      showAuthError(
+        initAuthError?.code || "auth/missing-config",
+        initAuthError?.message || "FIREBASE_WEB_API_KEY / FIREBASE_WEB_APP_ID not configured."
+      );
+    }
+
+    // Event wiring
+    initStaticControls();
+    $("btnSignIn").onclick = signInGoogle;
+    $("btnSignInHero").onclick = signInGoogle;
+    $("btnSignInRedirect").onclick = signInGoogleRedirect;
+
+    $("btnGlobalPause").onclick = async () => {
+      try {
+        const nextPaused = !Boolean(state?.isSchedulerPaused);
+        await api("/api/scheduler/pause", { method: "POST", body: JSON.stringify({ paused: nextPaused }) });
+        toast(nextPaused ? "All cloud schedules paused globally." : "Cloud scheduler resumed!");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    $("btnSyncNow").onclick = async () => {
+      try { await refreshMe(); toast("Synced latest data with Android & Cloud!"); } catch (e) { toast(e.message); }
+    };
+    $("btnQuickUpgrade").onclick = () => switchTab("billing");
+    $("btnOpenLibTemplates").onclick = () => switchTab("library");
+
+    document.querySelectorAll(".tab").forEach((b) => {
+      b.onclick = () => switchTab(b.dataset.tab);
+    });
+
+    $("schType").onchange = toggleModeFields;
+    $("btnResetSchedule").onclick = resetScheduleComposer;
+    $("btnClearSchDate").onclick = () => { $("schDate").value = ""; };
+    $("btnClearCalFilter").onclick = () => {
+      selectedCalDate = "";
+      $("btnClearCalFilter").classList.add("hidden");
+      $("calSelectedDetail").textContent = "";
+      renderCalendar();
+      renderSchedules();
+    };
+    $("calPrev").onclick = () => { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderCalendar(); };
+    $("calNext").onclick = () => { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderCalendar(); };
+    $("calToday").onclick = () => { const n = new Date(); calYear = n.getFullYear(); calMonth = n.getMonth(); renderCalendar(); };
+    $("schSearch").oninput = renderSchedules;
+
+    $("btnToggleEmoji").onclick = () => $("schEmojiPicker").classList.toggle("hidden");
+    $("btnToggleBcEmoji").onclick = () => $("bcEmojiPicker").classList.toggle("hidden");
+
+    document.querySelectorAll("[data-var]").forEach((b) => {
+      b.onclick = () => insertAtCursor($("schMessage"), b.dataset.var);
+    });
+    document.querySelectorAll("[data-bcvar]").forEach((b) => {
+      b.onclick = () => insertAtCursor($("bcMessage"), b.dataset.bcvar);
+    });
+    document.querySelectorAll("[data-fmt]").forEach((b) => {
+      b.onclick = () => {
+        const mode = $("schParseMode").value;
+        const map = mode === "HTML"
+          ? { bold: "<b>bold</b>", italic: "<i>italic</i>", code: "<code>code</code>" }
+          : { bold: "*bold*", italic: "_italic_", code: "`code`" };
+        insertAtCursor($("schMessage"), map[b.dataset.fmt] || "");
+      };
+    });
+    document.querySelectorAll("[data-btnadd]").forEach((b) => {
+      b.onclick = () => appendActionButton($("schActionButtons"), b.dataset.btnadd);
+    });
+    document.querySelectorAll("[data-bcbtnadd]").forEach((b) => {
+      b.onclick = () => appendActionButton($("bcActionButtons"), b.dataset.bcbtnadd);
+    });
+    document.querySelectorAll("[data-quickint]").forEach((b) => {
+      b.onclick = () => {
+        const [val, unit] = String(b.dataset.quickint || "").split(":");
+        if (val && unit) {
+          $("schIntervalVal").value = val;
+          $("schIntervalUnit").value = unit;
+        }
+      };
+    });
+    document.querySelectorAll("[data-daypreset]").forEach((b) => {
+      b.onclick = () => {
+        activeDaysSet = new Set(String(b.dataset.daypreset || "").split(",").map(Number).filter(Boolean));
+        renderWeekdayChips();
+      };
+    });
+    document.querySelectorAll("[data-schpollpreset]").forEach((b) => {
+      b.onclick = () => {
+        const p = b.dataset.schpollpreset;
+        if (p === "attendance") {
+          $("schTitle").value = "Daily Attendance Check";
+          $("schMessage").value = "Today's Work Mode Check-in ({{date}})";
+          $("schPollOptions").value = "In Office\nWork From Home\nField Visit\nOn Leave";
+        } else if (p === "standup") {
+          $("schTitle").value = "Task Status Check";
+          $("schMessage").value = "Quick Task Status Check ({{date}})";
+          $("schPollOptions").value = "On Track\nCompleted\nNeed Support\nBlocked";
+        } else if (p === "meeting") {
+          $("schTitle").value = "Team Review Slot";
+          $("schMessage").value = "Preferred Team Review Time Today?";
+          $("schPollOptions").value = "10:30 AM\n2:30 PM\n5:00 PM";
+        } else {
+          $("schTitle").value = "Sprint Readiness";
+          $("schMessage").value = "Sprint Deliverable Readiness Check ({{date}})";
+          $("schPollOptions").value = "Ready for QA\nIn Progress\nBlocked — Need Help";
+        }
       };
     });
 
-    document.getElementById("signInBtn").onclick = () => signInWithPopup(auth, provider);
-    document.getElementById("heroSignInBtn").onclick = () => signInWithPopup(auth, provider);
-    document.getElementById("signOutBtn").onclick = () => signOut(auth);
+    $("schGroupPicker").onchange = (e) => {
+      const grp = (state?.groups || []).find((g) => g.id === e.target.value);
+      if (grp) {
+        $("schChatId").value = grp.chatId || "";
+        $("schTopicId").value = Number(grp.topicId) > 0 ? String(grp.topicId) : "";
+      }
+    };
 
-    document.getElementById("saveScheduleBtn").onclick = async () => {
+    $("btnApplyTemplate").onclick = () => {
+      const t = findTemplateById($("schTemplateSelect").value);
+      if (!t) return toast("Select a template first.");
+      if (!$("schTitle").value.trim()) $("schTitle").value = t.name;
+      if (!$("schLabel").value.trim()) $("schLabel").value = t.category || "";
+      $("schMessage").value = t.body;
+      $("schParseMode").value = t.parseMode || "NONE";
+      toast(`Loaded template "${t.name}".`);
+    };
+
+    $("btnSaveCurrentAsTemplate").onclick = async () => {
       try {
-        await api("/api/schedules", {
+        const name = $("schTitle").value.trim();
+        const body = $("schMessage").value.trim();
+        if (!name || !body) return toast("Enter a Schedule Title and Message first.");
+        await api("/api/templates", {
           method: "POST",
           body: JSON.stringify({
-            title: document.getElementById("sTitle").value,
-            message: document.getElementById("sMsg").value,
-            chatIdOverride: document.getElementById("sChatId").value,
-            startHour: Number(document.getElementById("sHour").value),
-            startMinute: Number(document.getElementById("sMin").value),
-            intervalValue: Number(document.getElementById("sIntervalVal").value),
-            intervalUnit: document.getElementById("sIntervalUnit").value,
-            activeDaysCsv: document.getElementById("sDays").value,
-            enabled: true
+            name,
+            category: $("schLabel").value.trim() || "General",
+            parseMode: $("schParseMode").value,
+            body
           })
         });
-        document.getElementById("sTitle").value = "";
-        document.getElementById("sMsg").value = "";
-        showToast("Cloud schedule saved & synced!");
-        await loadData();
-      } catch (e) { showToast(e.message); }
+        toast(`Saved "${name}" to Advanced Templates!`);
+        await refreshMe();
+      } catch (e) { toast(e.message); }
     };
 
-    document.getElementById("sendBroadcastBtn").onclick = async () => {
+    $("btnLoadBcTemplate").onclick = () => {
+      const t = findTemplateById($("bcTemplateSelect").value);
+      if (!t) return toast("Select a template first.");
+      $("bcMessage").value = t.body;
+      $("bcParseMode").value = t.parseMode || "NONE";
+      toast(`Inserted "${t.name}" into Broadcast.`);
+    };
+
+    $("btnSaveSchedule").onclick = async () => {
       try {
-        const chatIds = document.getElementById("bTargets").value.split(/[\s,]+/).filter(Boolean);
+        const pollOptionsSerialized = $("schPollOptions").value
+          .split(/\n|\|/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .join("|");
+        const extraChatTargets = Array.from(document.querySelectorAll("[data-sch-extra]:checked")).map((cb) => ({
+          chatId: cb.getAttribute("data-chat-id") || "",
+          topicId: Number(cb.getAttribute("data-topic-id") || 0) || null,
+          name: cb.getAttribute("data-name") || ""
+        }));
+        const topicIdVal = Number($("schTopicId").value || 0);
+        const payload = {
+          id: $("schEditId").value || undefined,
+          localId: $("schEditLocalId").value ? Number($("schEditLocalId").value) : undefined,
+          scheduleType: $("schType").value,
+          label: $("schLabel").value.trim(),
+          title: $("schTitle").value.trim(),
+          message: $("schMessage").value.trim(),
+          scheduleDateIso: $("schDate").value.trim(),
+          startHour: Number($("schHour").value),
+          startMinute: Number($("schMinute").value),
+          intervalValue: Number($("schIntervalVal").value),
+          intervalUnit: $("schIntervalUnit").value,
+          activeDaysCsv: Array.from(activeDaysSet).sort().join(",") || "1,2,3,4,5,6,7",
+          parseMode: $("schParseMode").value,
+          chatIdOverride: $("schChatId").value.trim(),
+          messageThreadId: topicIdVal > 0 ? topicIdVal : null,
+          extraChatTargets,
+          actionButtonsSerialized: $("schActionButtons").value.trim(),
+          pollOptionsSerialized,
+          pollIsAnonymous: $("schPollAnon").checked,
+          pollAllowsMultipleAnswers: $("schPollMulti").checked,
+          autoNudgeEnabled: $("schAutoNudge").checked,
+          nudgeDelayMinutes: Number($("schNudgeDelay").value || 60),
+          nudgeMessage: $("schNudgeMessage").value.trim(),
+          managerSummaryChatId: $("schManagerSummaryChat").value.trim(),
+          silentNotification: $("schSilent").checked,
+          autoPin: $("schAutoPin").checked,
+          deletePreviousMessage: $("schDeletePrev").checked,
+          enabled: $("schEnabled").checked
+        };
+        await api("/api/schedules", { method: "POST", body: JSON.stringify(payload) });
+        toast("Schedule saved & synced to Cloud + Android!");
+        resetScheduleComposer();
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    // Broadcast recipient quick-select presets
+    $("bcSelAll").onclick = () => {
+      document.querySelectorAll("[data-bc-target]").forEach((cb) => { cb.checked = true; });
+    };
+    $("bcSelGroups").onclick = () => {
+      document.querySelectorAll("[data-bc-target]").forEach((cb) => {
+        cb.checked = cb.getAttribute("data-target-type") !== "INDIVIDUAL";
+      });
+    };
+    $("bcSelIndiv").onclick = () => {
+      document.querySelectorAll("[data-bc-target]").forEach((cb) => {
+        cb.checked = cb.getAttribute("data-target-type") === "INDIVIDUAL";
+      });
+    };
+    $("bcSelClear").onclick = () => {
+      document.querySelectorAll("[data-bc-target]").forEach((cb) => { cb.checked = false; });
+    };
+
+    $("btnSendBroadcast").onclick = async () => {
+      try {
+        const checkedTargets = Array.from(document.querySelectorAll("[data-bc-target]:checked")).map((c) => ({
+          name: c.getAttribute("data-name") || c.value,
+          chatId: c.value,
+          topicId: Number(c.getAttribute("data-topic-id") || 0) || null
+        }));
+        const manualTargets = $("bcTargets").value
+          .split(/[\n,]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((cid) => ({ name: cid, chatId: cid, topicId: null }));
+        const targets = [...checkedTargets, ...manualTargets];
+
         const res = await api("/api/broadcast", {
           method: "POST",
-          body: JSON.stringify({ chatIds, message: document.getElementById("bMessage").value })
+          body: JSON.stringify({
+            targets,
+            title: $("bcTitle").value.trim(),
+            label: $("bcLabel").value.trim(),
+            message: $("bcMessage").value.trim(),
+            parseMode: $("bcParseMode").value,
+            actionButtonsSerialized: $("bcActionButtons").value.trim(),
+            silentNotification: $("bcSilent").checked,
+            autoPin: $("bcAutoPin").checked
+          })
         });
-        showToast(`Broadcast delivered to ${res.sent}/${res.total} targets.`);
-      } catch (e) { showToast(e.message); }
+
+        const wrap = $("bcChecklistWrap");
+        const body = $("bcChecklistBody");
+        body.innerHTML = "";
+        (res.results || []).forEach((r) => {
+          const row = el("div", { class: "item row-between" });
+          const left = el("div");
+          left.appendChild(el("strong", {}, r.name || r.chatId));
+          const sub = `${r.chatId}${r.topicId ? ` • Topic #${r.topicId}` : ""}${r.error ? ` • ${r.error}` : ""}`;
+          left.appendChild(el("div", { class: "muted", style: "font-size:12px;" }, sub));
+          row.append(left, el("span", { class: r.ok ? "pill" : "pill danger" }, r.ok ? "DELIVERED" : "FAILED"));
+          body.appendChild(row);
+        });
+        wrap.classList.remove("hidden");
+
+        toast(`Broadcast delivered to ${res.sent}/${res.total} targets.`);
+        await refreshMe();
+      } catch (e) { toast(e.message); }
     };
 
-    document.getElementById("saveBotBtn").onclick = async () => {
+    // Ops Hub Live Sync, Reports CSV, Clear Reports/Acks, Import Individuals
+    $("btnSyncTelegramOps").onclick = async () => {
+      try {
+        toast("Syncing live Telegram replies, poll tallies & button acks...");
+        const res = await api("/api/ops/sync-updates", { method: "POST" });
+        toast(`Synced: ${res.reportsAdded} replies, ${res.acksAdded} button acks, ${res.pollsUpdated} poll updates.`);
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    $("btnExportReportsCsv").onclick = async () => {
+      try {
+        await downloadAuthedFile("/api/reports/csv", "teleschedule-team-reports.csv");
+        toast("Exported team replies CSV.");
+      } catch (e) { toast(e.message); }
+    };
+
+    $("btnClearReports").onclick = async () => {
+      try {
+        await api("/api/reports", { method: "DELETE" });
+        toast("Collected team replies cleared.");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    $("btnClearAcks").onclick = async () => {
+      try {
+        await api("/api/acks", { method: "DELETE" });
+        toast("Interactive button acknowledgements cleared.");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    $("btnImportIndividuals").onclick = async () => {
+      try {
+        const res = await api("/api/team-members/import-individuals", { method: "POST" });
+        toast(res.added ? `Imported ${res.added} individual(s) into Team Roster!` : "All saved individuals are already in Team Roster.");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    // Quick Poll Presets
+    document.querySelectorAll("[data-pollpreset]").forEach((b) => {
+      b.onclick = () => {
+        const p = b.dataset.pollpreset;
+        if (p === "attendance") {
+          $("pollQuestion").value = "Today's Attendance & Work Mode Check-in";
+          $("pollOptions").value = "In Office\nWork From Home\nField Visit\nOn Leave";
+        } else if (p === "standup") {
+          $("pollQuestion").value = "Daily Task Status Check";
+          $("pollOptions").value = "On Track\nCompleted\nNeed Support\nBlocked";
+        } else {
+          $("pollQuestion").value = "Preferred Team Review Slot";
+          $("pollOptions").value = "10:30 AM\n2:30 PM\n5:00 PM";
+        }
+      };
+    });
+
+    $("btnSendQuickPoll").onclick = async () => {
+      try {
+        const options = $("pollOptions").value.split(/\n|\|/).map((s) => s.trim()).filter(Boolean);
+        const res = await api("/api/polls/send", {
+          method: "POST",
+          body: JSON.stringify({
+            chatId: $("pollChatId").value.trim(),
+            question: $("pollQuestion").value.trim(),
+            options,
+            isAnonymous: $("pollAnon").checked,
+            allowsMultipleAnswers: $("pollMulti").checked,
+            autoPin: $("pollPin").checked
+          })
+        });
+        toast(res.message || "Poll sent!");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    function resetMemberForm() {
+      $("memEditId").value = "";
+      $("memName").value = "";
+      $("memTgId").value = "";
+      $("memUser").value = "";
+      $("memDept").value = "";
+      $("btnCancelEditMember").classList.add("hidden");
+    }
+
+    $("btnCancelEditMember").onclick = resetMemberForm;
+
+    $("btnAddMember").onclick = async () => {
+      try {
+        await api("/api/team-members", {
+          method: "POST",
+          body: JSON.stringify({
+            id: $("memEditId").value || undefined,
+            name: $("memName").value.trim(),
+            telegramUserId: $("memTgId").value.trim(),
+            username: $("memUser").value.trim(),
+            department: $("memDept").value.trim()
+          })
+        });
+        resetMemberForm();
+        toast("Team member saved & synced!");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    $("btnSendNudge").onclick = async () => {
+      try {
+        const ids = Array.from(document.querySelectorAll("[data-nudge-member]:checked")).map((c) => c.value);
+        const res = await api("/api/ops/nudge", {
+          method: "POST",
+          body: JSON.stringify({ memberChatIds: ids, message: $("nudgeMsg").value.trim() })
+        });
+        toast(`Nudged ${res.sent}/${res.total} members.`);
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    $("btnAutoBuildSummary").onclick = () => {
+      const logs = state?.logs || [];
+      const reports = state?.collectedReports || [];
+      const todayStr = new Date().toLocaleDateString("en-IN");
+      const sent = logs.filter((l) => l.status === "SENT").length;
+      const failed = logs.filter((l) => l.status === "FAILED").length;
+      const recentSnippets = reports.slice(0, 8).map((r) => `  - ${r.senderName || "Member"}: ${String(r.text || "").slice(0, 100)}`);
+      $("sumBody").value =
+        `Daily TeleSchedule Operations Summary (${todayStr})\n` +
+        `• Active Schedules: ${(state?.schedules || []).filter((s) => s.enabled).length}\n` +
+        `• Logged Deliveries: ${sent} sent, ${failed} failed\n` +
+        `• Team Roster: ${(state?.teamMembers || []).length} members\n` +
+        `• Collected Team Replies (${reports.length}):\n` +
+        (recentSnippets.length ? recentSnippets.join("\n") : "  (No recent replies synced yet)");
+    };
+
+    $("btnSendSummary").onclick = async () => {
+      try {
+        const res = await api("/api/ops/summary", {
+          method: "POST",
+          body: JSON.stringify({ chatId: $("sumChatId").value.trim(), summaryText: $("sumBody").value.trim() })
+        });
+        toast(res.message || "Summary sent!");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    // Library handlers
+    function resetGroupForm() {
+      $("grpEditId").value = "";
+      $("grpName").value = "";
+      $("grpChatId").value = "";
+      $("grpType").value = "GROUP";
+      $("grpTopicId").value = "";
+      $("grpTopicName").value = "";
+      $("btnCancelEditGroup").classList.add("hidden");
+    }
+    $("btnCancelEditGroup").onclick = resetGroupForm;
+
+    $("btnSaveGroup").onclick = async () => {
+      try {
+        await api("/api/groups", {
+          method: "POST",
+          body: JSON.stringify({
+            id: $("grpEditId").value || undefined,
+            name: $("grpName").value.trim(),
+            chatId: $("grpChatId").value.trim(),
+            targetType: $("grpType").value,
+            topicId: Number($("grpTopicId").value || 0),
+            topicName: $("grpTopicName").value.trim()
+          })
+        });
+        resetGroupForm();
+        toast("Recipient saved & synced!");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    function resetTemplateForm() {
+      $("tplEditId").value = "";
+      $("tplName").value = "";
+      $("tplCat").value = "";
+      $("tplMode").value = "NONE";
+      $("tplBody").value = "";
+      $("btnCancelEditTemplate").classList.add("hidden");
+    }
+    $("btnCancelEditTemplate").onclick = resetTemplateForm;
+
+    $("btnSaveTemplate").onclick = async () => {
+      try {
+        await api("/api/templates", {
+          method: "POST",
+          body: JSON.stringify({
+            id: $("tplEditId").value || undefined,
+            name: $("tplName").value.trim(),
+            category: $("tplCat").value.trim() || "General",
+            parseMode: $("tplMode").value,
+            body: $("tplBody").value.trim()
+          })
+        });
+        resetTemplateForm();
+        toast("Template saved & synced!");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    $("btnSaveHoliday").onclick = async () => {
+      try {
+        await api("/api/holidays", {
+          method: "POST",
+          body: JSON.stringify({ dateIso: $("holDate").value.trim(), label: $("holLabel").value.trim() })
+        });
+        $("holDate").value = ""; $("holLabel").value = "";
+        toast("Company holiday added!");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    // Logs handlers
+    $("logFilterStatus").onchange = renderLogs;
+    $("logSearch").oninput = renderLogs;
+    $("btnExportCsv").onclick = async () => {
+      try {
+        await downloadAuthedFile("/api/logs/csv", "teleschedule-delivery-report.csv");
+        toast("Exported delivery logs CSV.");
+      } catch (e) { toast(e.message); }
+    };
+    $("btnExportCsvFromSetup").onclick = async () => {
+      try {
+        await downloadAuthedFile("/api/logs/csv", "teleschedule-delivery-report.csv");
+        toast("Exported delivery logs CSV.");
+      } catch (e) { toast(e.message); }
+    };
+    $("btnClearLogs").onclick = async () => {
+      try {
+        await api("/api/logs", { method: "DELETE" });
+        toast("Delivery logs cleared.");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    // Bot Setup, Backup & Manual handlers
+    $("btnToggleBotToken").onclick = () => {
+      const inp = $("botToken");
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      $("btnToggleBotToken").textContent = show ? "Hide" : "Show";
+    };
+
+    $("btnSaveBot").onclick = async () => {
       try {
         const res = await api("/api/me/telegram-config", {
           method: "POST",
-          body: JSON.stringify({
-            botToken: document.getElementById("tgBotToken").value,
-            defaultChatId: document.getElementById("tgDefaultChat").value
-          })
+          body: JSON.stringify({ botToken: $("botToken").value.trim(), defaultChatId: $("botDefaultChatId").value.trim() })
         });
-        document.getElementById("tgBotToken").value = "";
-        showToast(res.message);
-        await loadData();
-      } catch (e) { showToast(e.message); }
+        $("botToken").value = "";
+        toast(res.message || "Bot settings saved!");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
     };
 
-    document.getElementById("submitUtrBtn").onclick = async () => {
+    $("btnVerifyBotOnly").onclick = async () => {
+      try {
+        const res = await api("/api/bot/verify", {
+          method: "POST",
+          body: JSON.stringify({ botToken: $("botToken").value.trim() })
+        });
+        toast(`Verified bot: @${res.bot.username || res.bot.firstName}!`);
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    $("btnTestBot").onclick = async () => {
+      try {
+        const res = await api("/api/bot/test", {
+          method: "POST",
+          body: JSON.stringify({ botToken: $("botToken").value.trim(), chatId: $("botDefaultChatId").value.trim() })
+        });
+        toast(`Connected to @${res.bot.username || res.bot.firstName}${res.sentTest ? " and sent test message!" : "!"}`);
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    $("btnClearBotCreds").onclick = async () => {
+      if (!confirm("Clear your saved Cloud Bot Token and Default Chat ID?")) return;
+      try {
+        const res = await api("/api/bot/config", { method: "DELETE" });
+        $("botToken").value = "";
+        $("botDefaultChatId").value = "";
+        toast(res.message || "Credentials cleared.");
+        await refreshMe();
+      } catch (e) { toast(e.message); }
+    };
+
+    $("btnExportBackupJson").onclick = async () => {
+      try {
+        await downloadAuthedFile("/api/backup/export", "teleschedule_backup.json");
+        toast("Backup JSON downloaded (Bot Token excluded).");
+      } catch (e) { toast(e.message); }
+    };
+
+    $("inpImportBackupJson").onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const res = await api("/api/backup/import", {
+          method: "POST",
+          body: JSON.stringify(parsed)
+        });
+        const c = res.imported || {};
+        toast(`Imported ${c.schedules || 0} schedules, ${c.groups || 0} recipients, ${c.templates || 0} templates, ${c.holidays || 0} holidays, ${c.teamMembers || 0} team members.`);
+        await refreshMe();
+      } catch (err) {
+        toast(err.message || "Invalid JSON backup file.");
+      } finally {
+        e.target.value = "";
+      }
+    };
+
+    $("btnPrintManual").onclick = () => window.print();
+
+    $("btnDetectChats").onclick = async () => {
+      try {
+        const res = await api("/api/bot/detect-chats", {
+          method: "POST",
+          body: JSON.stringify({ botToken: $("botToken").value.trim() })
+        });
+        const wrap = $("detectedChatsList");
+        wrap.innerHTML = "";
+        if (!res.chats.length) {
+          wrap.appendChild(el("p", { class: "muted" }, "No recent chats found. Send a message in your Telegram group/bot first, then click Detect again."));
+          return;
+        }
+        res.chats.forEach((c) => {
+          const item = el("div", { class: "item row-between" });
+          const info = el("div");
+          info.appendChild(el("strong", {}, c.name));
+          info.appendChild(el("div", { class: "muted", style: "font-size:12px;" }, `${c.chatId} • ${c.targetType}`));
+          const acts = el("div", { class: "row" });
+          const useDef = el("button", { class: "btn btn-ghost btn-sm" }, "Set Default");
+          useDef.onclick = () => { $("botDefaultChatId").value = c.chatId; toast("Copied to Default Chat ID — click Save."); };
+          const saveGrp = el("button", { class: "btn btn-sm" }, "Save to Library");
+          saveGrp.onclick = async () => {
+            await api("/api/groups", { method: "POST", body: JSON.stringify({ name: c.name, chatId: c.chatId, targetType: c.targetType }) });
+            toast(`Saved ${c.name} to Recipients!`);
+            await refreshMe();
+          };
+          acts.append(useDef, saveGrp);
+          item.append(info, acts);
+          wrap.appendChild(item);
+        });
+      } catch (e) { toast(e.message); }
+    };
+
+    // Billing UPI handlers
+    $("btnCopyMerchantUpi").onclick = async () => {
+      const vpa = state?.billing?.upiVpa;
+      if (!vpa) return toast("UPI ID not configured yet.");
+      await navigator.clipboard.writeText(vpa);
+      toast(`Copied UPI ID: ${vpa}`);
+    };
+    $("btnCopyOrderUpi").onclick = async () => {
+      const vpa = activeUpiOrder?.upiVpa || state?.billing?.upiVpa;
+      if (!vpa) return toast("UPI ID not configured.");
+      await navigator.clipboard.writeText(vpa);
+      toast(`Copied UPI ID: ${vpa}`);
+    };
+    $("btnSubmitUtr").onclick = async () => {
+      if (!activeUpiOrder) return;
       try {
         const res = await api("/api/payments/upi/submit", {
           method: "POST",
-          body: JSON.stringify({
-            orderId: activeUpiOrderId,
-            utr: document.getElementById("upiUtrInput").value,
-            note: document.getElementById("upiNoteInput").value
-          })
+          body: JSON.stringify({ orderId: activeUpiOrder.orderId, utr: $("upiUtr").value.trim(), note: $("upiNote").value.trim() })
         });
-        document.getElementById("upiBox").classList.add("hidden");
-        showToast(res.message);
-        await loadData();
-      } catch (e) { showToast(e.message); }
+        toast(res.message || "UTR submitted!");
+        $("upiBox").classList.add("hidden");
+        $("upiUtr").value = "";
+        await refreshMe();
+      } catch (e) { toast(e.message); }
     };
 
-    onAuthStateChanged(auth, async (user) => {
-      currentUser = user;
-      const signedIn = Boolean(user);
-      document.getElementById("signInBtn").classList.toggle("hidden", signedIn);
-      document.getElementById("signOutBtn").classList.toggle("hidden", !signedIn);
-      document.getElementById("signedOutView").classList.toggle("hidden", signedIn);
-      document.getElementById("appView").classList.toggle("hidden", !signedIn);
-      document.getElementById("userLabel").textContent = signedIn ? (user.email || user.displayName) : "Not signed in";
-      if (signedIn) {
-        try { await loadData(); } catch (e) { showToast(e.message); }
-      }
-    });
+    if (auth) {
+      getRedirectResult(auth).catch((e) => {
+        if (e && e.code) showAuthError(e.code, e.message);
+      });
+
+      onAuthStateChanged(auth, async (user) => {
+        const bar = $("userbar");
+        bar.innerHTML = "";
+        if (!user) {
+          idToken = "";
+          state = null;
+          $("loginCard").classList.remove("hidden");
+          $("appShell").classList.add("hidden");
+          const b = el("button", { class: "btn" }, "Sign in with Google");
+          b.onclick = signInGoogle;
+          bar.appendChild(b);
+          return;
+        }
+        try {
+          idToken = await user.getIdToken();
+          $("loginCard").classList.add("hidden");
+          $("appShell").classList.remove("hidden");
+          await refreshMe();
+
+          bar.appendChild(el("span", { class: "muted" }, user.email || user.displayName || "Signed in"));
+          if (state.isAdmin) {
+            bar.appendChild(el("a", { class: "btn btn-ghost btn-sm", href: "/admin" }, "Admin Portal"));
+          }
+          const bOut = el("button", { class: "btn btn-ghost btn-sm" }, "Sign Out");
+          bOut.onclick = () => signOut(auth);
+          bar.appendChild(bOut);
+        } catch (e) {
+          toast(e.message || "Failed to load account.");
+        }
+      });
+    }
   </script>
 </body>
 </html>
